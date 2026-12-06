@@ -1,4 +1,4 @@
-import { CropDef, ItemDef, Season, WeatherType } from '../types/game';
+import type { CropDef, ItemDef, Season, WeatherType } from '../types/game.ts';
 
 export const SEASON_ORDER: Season[] = ['MARENG', 'KEMARAU', 'LABUH', 'PENGHUJAN'];
 export const DAYS_PER_SEASON = 28;
