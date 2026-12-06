@@ -1,0 +1,154 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Master Gate: Global Default Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive and Auth Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId is string && (slotId == 'slot_1' || slotId == 'slot_2' || slotId == 'slot_3');
+    }
+
+    // Validation Blueprint for UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Validation Blueprint for GameSaveSlot
+    function isValidGameSaveSlot(data, userId) {
+      return data.keys().hasAll(['slotId', 'userId', 'savedAt', 'savePayload'])
+        && data.keys().hasOnly([
+          'slotId', 'userId', 'savedAt', 'playerName', 'farmName',
+          'saveDisplayName', 'year', 'season', 'seasonLabel', 'dayInSeason',
+          'gold', 'xp', 'level', 'scene', 'sceneName', 'savePayload'
+        ])
+        && data.userId == request.auth.uid
+        && data.userId == userId
+        && data.slotId is number
+        && (data.slotId == 1 || data.slotId == 2 || data.slotId == 3)
+        && data.savedAt is number
+        && data.savePayload is string
+        && data.savePayload.size() <= 500000
+        && (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 32))
+        && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 32))
+        && (!('saveDisplayName' in data) || (data.saveDisplayName is string && data.saveDisplayName.size() <= 64))
+        && (!('year' in data) || data.year is number)
+        && (!('season' in data) || (data.season is string && data.season.size() <= 20))
+        && (!('seasonLabel' in data) || (data.seasonLabel is string && data.seasonLabel.size() <= 30))
+        && (!('dayInSeason' in data) || data.dayInSeason is number)
+        && (!('gold' in data) || data.gold is number)
+        && (!('xp' in data) || data.xp is number)
+        && (!('level' in data) || data.level is number)
+        && (!('scene' in data) || (data.scene is string && data.scene.size() <= 30))
+        && (!('sceneName' in data) || (data.sceneName is string && data.sceneName.size() <= 50));
+    }
+
+    // Validation Blueprint for ArcadeProfile (non-PII competitive record)
+    function isValidArcadeProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'playerName', 'wins', 'losses'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'playerName', 'farmName', 'level',
+          'favoritePartner', 'wins', 'losses', 'netGoldEarned', 'updatedAt'
+        ])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.playerName is string
+        && data.playerName.size() >= 1 && data.playerName.size() <= 32
+        && data.wins is number && data.wins >= 0
+        && data.losses is number && data.losses >= 0
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 32))
+        && (!('level' in data) || (data.level is number && data.level >= 1))
+        && (!('favoritePartner' in data) || (data.favoritePartner is string && data.favoritePartner.size() <= 32))
+        && (!('netGoldEarned' in data) || data.netGoldEarned is number)
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Validation Blueprint for ArcadeMatch (immutable settled battle record)
+    function isValidArcadeMatch(data, matchId) {
+      return data.keys().hasAll([
+          'matchId', 'recordedByUid', 'player1Uid', 'player2Uid',
+          'winnerUid', 'loserUid', 'stakeAmount', 'settledAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId', 'recordedByUid', 'player1Uid', 'player2Uid',
+          'winnerUid', 'loserUid', 'stakeAmount', 'reason', 'settledAt'
+        ])
+        && data.matchId == matchId
+        && data.recordedByUid == request.auth.uid
+        && isValidId(data.player1Uid)
+        && isValidId(data.player2Uid)
+        && data.player1Uid != data.player2Uid
+        && (data.player1Uid == request.auth.uid || data.player2Uid == request.auth.uid)
+        && ((data.winnerUid == data.player1Uid && data.loserUid == data.player2Uid)
+          || (data.winnerUid == data.player2Uid && data.loserUid == data.player1Uid))
+        && data.stakeAmount is number
+        && (data.stakeAmount == 1000 || data.stakeAmount == 10000 || data.stakeAmount == 100000)
+        && data.settledAt is number
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 24));
+    }
+
+    // User Profile Document
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Users collection cannot be listed
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Game Save Slots Subcollection
+      match /slots/{slotId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidSlotId(slotId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidSlotId(slotId) && isValidGameSaveSlot(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidSlotId(slotId) && isValidGameSaveSlot(request.resource.data, userId)
+          && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidSlotId(slotId);
+      }
+    }
+
+    // Arcade PvP Fighter Profiles (public non-PII stats for signed-in players)
+    match /arcadeProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.uid is string;
+      allow create: if isOwner(userId) && isValidId(userId) && isValidArcadeProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidArcadeProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if false;
+    }
+
+    // Arcade PvP Settled Match Records
+    match /arcadeMatches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId)
+        && (resource.data.player1Uid == request.auth.uid || resource.data.player2Uid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.player1Uid == request.auth.uid || resource.data.player2Uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(matchId) && isValidArcadeMatch(request.resource.data, matchId);
+      allow update, delete: if false;
+    }
+  }
+}

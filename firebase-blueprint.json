@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile document storing authentication metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "The unique Firebase Auth user ID.",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address.",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "User profile avatar photo URL.",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update.",
+          "maxLength": 50
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "GameSaveSlot": {
+      "title": "GameSaveSlot",
+      "description": "A cloud save slot storing game progress metadata and full serialized game state payload.",
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "number",
+          "description": "Slot identifier (1, 2, or 3)."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner user UID.",
+          "maxLength": 128
+        },
+        "savedAt": {
+          "type": "number",
+          "description": "Unix epoch timestamp in milliseconds when the save was recorded."
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Name of the player farmer.",
+          "maxLength": 32
+        },
+        "farmName": {
+          "type": "string",
+          "description": "Name of the farm.",
+          "maxLength": 32
+        },
+        "saveDisplayName": {
+          "type": "string",
+          "description": "Combined display title (Player - Farm).",
+          "maxLength": 64
+        },
+        "year": {
+          "type": "number",
+          "description": "In-game calendar year."
+        },
+        "season": {
+          "type": "string",
+          "description": "Current agricultural season.",
+          "maxLength": 20
+        },
+        "seasonLabel": {
+          "type": "string",
+          "description": "Indonesian display label of the season.",
+          "maxLength": 30
+        },
+        "dayInSeason": {
+          "type": "number",
+          "description": "Day within the season (1 to 14)."
+        },
+        "gold": {
+          "type": "number",
+          "description": "Current gold money balance."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total experience points."
+        },
+        "level": {
+          "type": "number",
+          "description": "Player farming level."
+        },
+        "scene": {
+          "type": "string",
+          "description": "Current map area identifier.",
+          "maxLength": 30
+        },
+        "sceneName": {
+          "type": "string",
+          "description": "Current map area Indonesian name.",
+          "maxLength": 50
+        },
+        "savePayload": {
+          "type": "string",
+          "description": "Serialized JSON string of the complete game SaveData structure.",
+          "maxLength": 500000
+        }
+      },
+      "required": ["slotId", "userId", "savedAt", "savePayload"]
+    },
+    "ArcadeProfile": {
+      "title": "ArcadeProfile",
+      "description": "Public competitive Arcade PvP record and favorite partner stats for an authenticated account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Account display name.",
+          "maxLength": 100
+        },
+        "playerName": {
+          "type": "string",
+          "description": "In-game character name.",
+          "maxLength": 32
+        },
+        "farmName": {
+          "type": "string",
+          "description": "In-game farm name.",
+          "maxLength": 32
+        },
+        "level": {
+          "type": "number",
+          "description": "Current player level."
+        },
+        "favoritePartner": {
+          "type": "string",
+          "description": "Last selected Arcade battle partner ID.",
+          "maxLength": 32
+        },
+        "wins": {
+          "type": "number",
+          "description": "Total Arcade PvP victories."
+        },
+        "losses": {
+          "type": "number",
+          "description": "Total Arcade PvP defeats."
+        },
+        "netGoldEarned": {
+          "type": "number",
+          "description": "Cumulative net EG won or lost in Arcade PvP."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last Arcade profile update.",
+          "maxLength": 50
+        }
+      },
+      "required": ["uid", "playerName", "wins", "losses"]
+    },
+    "ArcadeMatch": {
+      "title": "ArcadeMatch",
+      "description": "Completed Arcade PvP match record and agreed stake settlement.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "description": "Unique match ID.",
+          "maxLength": 128
+        },
+        "recordedByUid": {
+          "type": "string",
+          "description": "UID of the participant recording the settlement.",
+          "maxLength": 128
+        },
+        "player1Uid": {
+          "type": "string",
+          "description": "First participant UID.",
+          "maxLength": 128
+        },
+        "player2Uid": {
+          "type": "string",
+          "description": "Second participant UID.",
+          "maxLength": 128
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Winner UID.",
+          "maxLength": 128
+        },
+        "loserUid": {
+          "type": "string",
+          "description": "Loser UID.",
+          "maxLength": 128
+        },
+        "stakeAmount": {
+          "type": "number",
+          "description": "Agreed battle stake fee (1000, 10000, or 100000 EG)."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Match termination reason.",
+          "maxLength": 24
+        },
+        "settledAt": {
+          "type": "number",
+          "description": "Unix epoch timestamp in milliseconds when the battle ended."
+        }
+      },
+      "required": ["matchId", "recordedByUid", "player1Uid", "player2Uid", "winnerUid", "loserUid", "stakeAmount", "settledAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "UserProfile"
+      },
+      "description": "Root user profile document for authenticated players."
+    },
+    "/users/{userId}/slots/{slotId}": {
+      "schema": {
+        "$ref": "GameSaveSlot"
+      },
+      "description": "Saved game slots (1, 2, or 3) belonging to the user."
+    },
+    "/arcadeProfiles/{userId}": {
+      "schema": {
+        "$ref": "ArcadeProfile"
+      },
+      "description": "Arcade PvP fighter profile and win/loss record."
+    },
+    "/arcadeMatches/{matchId}": {
+      "schema": {
+        "$ref": "ArcadeMatch"
+      },
+      "description": "Settled Arcade PvP battle records between two accounts."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Bukit Kalabas",
+  "description": "bukit kalabas trial versi 03",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
