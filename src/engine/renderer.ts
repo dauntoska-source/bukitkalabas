@@ -69,7 +69,7 @@ import {
   drawArenaFighterEntity,
   drawArenaPartnerEntity,
 } from './arcadeRenderer';
-import { drawPlantingRaceStatic, drawPlantingRaceEffects } from './plantingRaceRenderer';
+
 
 export interface Particle {
   x: number;
@@ -4841,8 +4841,6 @@ function drawSceneStaticDecor(ctx: CanvasRenderingContext2D, state: RenderState)
     drawLabSouthHighestPeakBluffStatic(ctx, state);
   } else if (state.scene === 'ARCADE_ARENA') {
     drawArcadeArenaCliffStatic(ctx);
-  } else if (state.scene === 'PLANTING_RACE') {
-    drawPlantingRaceStatic(ctx);
   }
 }
 
@@ -5723,7 +5721,7 @@ export function renderGameWorld(
         });
       }
     }
-  } else if (state.scene !== 'PLANTING_RACE') {
+  } else {
     depthQueue.push({
       sortY: playerScreenY + 3,
       order: Math.round(state.playerX * 10),
@@ -5752,17 +5750,6 @@ export function renderGameWorld(
   // 4b. Combat Energy Projectiles & Arcade Arena Combat Effects
   if (state.scene === 'ARCADE_ARENA' && state.arcadeArena) {
     drawArcadeArenaEffects(ctx, state.arcadeArena.snapshot, state.elapsedTime);
-  } else if (state.scene === 'PLANTING_RACE' && state.arcadeArena) {
-    const snap = state.arcadeArena.snapshot;
-    drawPlantingRaceEffects(
-      ctx,
-      snap.racePlots,
-      snap.racers,
-      snap.partners,
-      snap.floatingTexts,
-      state.arcadeArena.localUid,
-      state.elapsedTime
-    );
   }
   if (state.projectiles) {
     for (const proj of state.projectiles) {

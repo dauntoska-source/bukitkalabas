@@ -250,81 +250,7 @@ export const ARCADE_ARENA_BOUNDS = {
   ringMaxY: 37.8,
 } as const;
 
-export type ArcadeGameMode = 'PLANTING_RACE' | 'BATTLE_2V2';
-
-export type RacePlotStage = 'EMPTY' | 'TILLED' | 'PLANTED' | 'WATERED' | 'GROWING' | 'READY';
-
-export type RacePlotActionType = 'TILL' | 'PLANT' | 'WATER' | 'FERTILIZE' | 'HARVEST';
-
-export const PLANTING_RACE_PLOT_SIZE = 1.75;
-
-const RACE_TEAM1_COLS = [8, 11, 14, 17] as const;
-const RACE_TEAM2_COLS = [32, 35, 38, 41] as const;
-const RACE_PLOT_ROWS = [12, 15, 18, 21, 24, 27, 30, 33, 36, 39] as const;
-
-export const PLANTING_RACE_PLOTS_DEF: ReadonlyArray<{
-  readonly id: number;
-  readonly team: 1 | 2;
-  readonly tx: number;
-  readonly ty: number;
-}> = [
-  // Team 1 (Left Field, 40 plots in 10 rows x 4 cols)
-  ...RACE_PLOT_ROWS.flatMap((ty, rIdx) =>
-    RACE_TEAM1_COLS.map((tx, cIdx) => ({
-      id: rIdx * 4 + cIdx + 1,
-      team: 1 as const,
-      tx,
-      ty,
-    }))
-  ),
-  // Team 2 (Right Field, 40 plots in 10 rows x 4 cols)
-  ...RACE_PLOT_ROWS.flatMap((ty, rIdx) =>
-    RACE_TEAM2_COLS.map((tx, cIdx) => ({
-      id: 40 + rIdx * 4 + cIdx + 1,
-      team: 2 as const,
-      tx,
-      ty,
-    }))
-  ),
-];
-
-export interface RacePlotSnapshot {
-  id: number;
-  team: 1 | 2;
-  tx: number;
-  ty: number;
-  stage: RacePlotStage;
-  cropId: string;
-  growProgress: number; // 0..1
-  watered: boolean;
-  fertilized: boolean;
-}
-
-export interface RaceRacerSnapshot {
-  uid: string;
-  team: 1 | 2;
-  displayName: string;
-  playerName: string;
-  farmName: string;
-  x: number;
-  y: number;
-  facingDir: 'DOWN' | 'UP' | 'LEFT' | 'RIGHT';
-  isMoving: boolean;
-  walkCycle: number;
-  score: number;
-  harvestCount: number;
-  currentAction: RacePlotActionType | null;
-  actionTimer: number;
-}
-
-export const PLANTING_RACE_BOUNDS = {
-  width: 51,
-  height: 50,
-  minX: 2.0,
-  maxX: 49.0,
-  minY: 6.0,
-  maxY: 47.5,
-} as const;
+export type ArcadeGameMode = 'BATTLE_2V2';
 
 export type ArcadeMatchStatus = 'COUNTDOWN' | 'FIGHTING' | 'FINISHED';
 
@@ -417,9 +343,6 @@ export interface ArcadeMatchSnapshot {
   projectiles: ArcadeProjectileSnapshot[];
   slashes: ArcadeSlashSnapshot[];
   floatingTexts: ArcadeFloatingText[];
-  // Planting race data
-  racePlots?: RacePlotSnapshot[];
-  racers?: [RaceRacerSnapshot, RaceRacerSnapshot];
 }
 
 export interface ArcadeLobbyStatusPayload {
@@ -443,7 +366,6 @@ export interface ArcadeMatchFinishedPayload {
   reason: 'KO' | 'TIMEOUT' | 'FORFEIT' | 'DISCONNECT' | 'MAX_SCORE';
   fighters: [ArcadeFighterSnapshot, ArcadeFighterSnapshot];
   partners: [ArcadePartnerSnapshot, ArcadePartnerSnapshot];
-  racers?: [RaceRacerSnapshot, RaceRacerSnapshot];
 }
 
 export type ArcadeClientMessage =
@@ -475,21 +397,7 @@ export type ArcadeClientMessage =
       attackPressed: boolean;
     }
   | { type: 'arena:item'; matchId: string; itemId: string }
-  | { type: 'arena:forfeit'; matchId: string }
-  | {
-      type: 'race:action';
-      matchId: string;
-      plotId: number;
-      actionKind?: RacePlotActionType;
-    }
-  | {
-      type: 'race:move';
-      matchId: string;
-      dx: number;
-      dy: number;
-      aimX?: number;
-      aimY?: number;
-    };
+  | { type: 'arena:forfeit'; matchId: string };
 
 export type ArcadeServerMessage =
   | { type: 'lobby:status'; payload: ArcadeLobbyStatusPayload }

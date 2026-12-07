@@ -1,6 +1,6 @@
 import { SceneId } from '../types/game';
 
-export type OutdoorSceneId = Exclude<SceneId, 'HOUSE' | 'ARCADE_ARENA' | 'PLANTING_RACE'>;
+export type OutdoorSceneId = Exclude<SceneId, 'HOUSE' | 'ARCADE_ARENA'>;
 type KbtVariant = 'KBT1' | 'KBT2';
 
 export const KBT_TRAVEL_COST = 750;
@@ -218,7 +218,7 @@ const KBT_DESTINATION_ORDER: OutdoorSceneId[] = [
 export const KBT_STATION_LIST: KbtStationDef[] = KBT_DESTINATION_ORDER.map((id) => KBT_STATIONS[id]);
 
 export function getKbtStationForScene(scene: SceneId): KbtStationDef | null {
-  if (scene === 'HOUSE' || scene === 'ARCADE_ARENA' || scene === 'PLANTING_RACE') return null;
+  if (scene === 'HOUSE' || scene === 'ARCADE_ARENA') return null;
   return KBT_STATIONS[scene];
 }
 

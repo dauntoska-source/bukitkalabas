@@ -381,6 +381,9 @@ export function drawArenaPartnerEntity(
       drawBrownRobot(ctx, {
         x: partner.x,
         y: partner.y,
+        facingDir: partner.facingDir,
+        isMoving: partner.isMoving && !isKo,
+        walkCycle: partner.walkCycle,
         hp: Math.max(0, partner.hp),
         maxHp: partner.maxHp,
         owned: true,

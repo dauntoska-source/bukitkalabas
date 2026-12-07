@@ -726,54 +726,7 @@ function buildArcadeArenaMap(): SceneMap {
   return m;
 }
 
-export { PLANTING_RACE_PLOTS_DEF } from '../types/arcade';
 
-function buildPlantingRaceMap(): SceneMap {
-  // Arena Lomba Menanam: Adaptasi langsung dari petak lahan Area 1D (Kebun PT TMD, 51x50, 4x10 petak/tim)
-  const m = map('PLANTING_RACE', 'Arena Lomba Menanam · Area 1D 4x10', 51, 50, 'GRASS');
-  const g = m.tiles;
-
-  // Outer safety fences
-  fillRect(g, 0, 0, 50, 0, 'FENCE');
-  fillRect(g, 0, 49, 50, 49, 'FENCE');
-  fillRect(g, 0, 0, 0, 49, 'FENCE');
-  fillRect(g, 50, 0, 50, 49, 'FENCE');
-
-  // Northern canal & decorative river from Area 1D
-  for (let tx = 0; tx <= 50; tx++) {
-    if (tx >= 1 && tx <= 49) {
-      g[2][tx] = 'RIVER_BANK';
-      g[5][tx] = 'RIVER_BANK';
-    }
-    fillRect(g, tx, 3, tx, 4, 'RIVER_WATER');
-  }
-  fillRect(g, 24, 3, 26, 4, 'WOOD_BRIDGE');
-
-  // Center grand avenue dividing Team 1 and Team 2 (Area 1D stone road)
-  fillRect(g, 24, 5, 26, 48, 'STONE_ROAD');
-
-  // Side-by-side rich volcanic plots (Lahan Vulkanik 4x10 Area 1D)
-  // Left: Tim 1 / Player 1 (cols 8,11,14,17; rows 12..39)
-  fillRect(g, 6, 10, 20, 42, 'VOLCANIC_ZONE');
-  // Right: Tim 2 / Opponent (cols 32,35,38,41; rows 12..39)
-  fillRect(g, 30, 10, 44, 42, 'VOLCANIC_ZONE');
-
-  // Surrounding paths & decorative groves
-  fillEllipse(g, 3.5, 9.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
-  fillEllipse(g, 47.5, 9.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
-  fillEllipse(g, 3.5, 45.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
-  fillEllipse(g, 47.5, 45.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
-
-  // Irrigation springs at the top corners of each field
-  g[8][7] = 'WATER';
-  g[8][8] = 'RIVER_BANK';
-  g[8][43] = 'WATER';
-  g[8][42] = 'RIVER_BANK';
-
-  m.portals = [];
-  m.interactZones = [];
-  return m;
-}
 
 export const TAMBAK_MINA_JAYA_LAYOUT = {
   scene: 'AREA_3A' as const,
@@ -1167,7 +1120,6 @@ export const SCENE_MAPS: Record<SceneId, SceneMap> = {
   PEAK: buildPeakMap(),
   CLIFF: buildCliffMap(),
   ARCADE_ARENA: buildArcadeArenaMap(),
-  PLANTING_RACE: buildPlantingRaceMap(),
 };
 
 export const ARCADE_HOUSE_PRICE = 1_750_000;

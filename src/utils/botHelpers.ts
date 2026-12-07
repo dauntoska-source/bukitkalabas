@@ -7,12 +7,6 @@ import {
 } from '../data/cropsAndItems';
 import { KBT_TRAVEL_COST } from '../data/kbtStations';
 import { getNormalizedSoldAssets, SCENE_MAPS } from '../engine/maps';
-import {
-  PLANTING_RACE_BOUNDS,
-  PLANTING_RACE_PLOT_SIZE,
-  RacePlotActionType,
-  RacePlotSnapshot,
-} from '../types/arcade';
 import type { InventorySlot, SaveData, SceneId, WorldObject } from '../types/game';
 
 export type BotDailyStage =
@@ -187,7 +181,6 @@ export function hasBotFarmWork(
     (p) => p.tilled && !p.cropId && !p.wilted && !isSkipped(`plant:${p.tx}:${p.ty}`)
   ).length;
 
-  // Only till additional beds when we actually have seeds waiting for beds
   if (hasHoe && hasTillCandidate && totalSeasonalSeeds > emptyTilledCount) {
     return true;
   }
@@ -206,7 +199,6 @@ export function hasBotFarmWork(
     return true;
   }
 
-  // Only water plots with active crops (empty unplanted dirt does not benefit from watering)
   const hasCan = cur.inventory.some((s) => ITEMS[s.itemId]?.toolKind === 'WATERING_CAN');
   if (
     hasCan &&
@@ -295,83 +287,4 @@ export function pickResumeBotWorkStage(
     return 'FISHING';
   }
   return 'DONE_TODAY';
-}
-
-export function isRacePlotEligibleForTool(
-  plot: RacePlotSnapshot,
-  selected: 'AUTO' | RacePlotActionType
-): boolean {
-  if (selected === 'AUTO') {
-    return plot.stage !== 'GROWING' || !plot.fertilized || !plot.watered;
-  }
-  if (selected === 'HARVEST') return plot.stage === 'READY';
-  if (selected === 'TILL') return plot.stage === 'EMPTY';
-  if (selected === 'PLANT') return plot.stage === 'TILLED';
-  if (selected === 'WATER') {
-    return plot.stage === 'PLANTED' || (plot.stage === 'GROWING' && !plot.watered);
-  }
-  if (selected === 'FERTILIZE') {
-    return (plot.stage === 'GROWING' || plot.stage === 'PLANTED') && !plot.fertilized;
-  }
-  return false;
-}
-
-export function getPlantingRacePlotStandPos(plot: { tx: number; ty: number }): {
-  x: number;
-  y: number;
-} {
-  const half = PLANTING_RACE_PLOT_SIZE * 0.5;
-  const x = Math.max(
-    PLANTING_RACE_BOUNDS.minX,
-    Math.min(PLANTING_RACE_BOUNDS.maxX, plot.tx + half)
-  );
-  const y = Math.max(
-    PLANTING_RACE_BOUNDS.minY,
-    Math.min(PLANTING_RACE_BOUNDS.maxY, plot.ty + PLANTING_RACE_PLOT_SIZE + 0.1)
-  );
-  return { x, y };
-}
-
-export function pickBestPlantingRacePlot(
-  plots: ReadonlyArray<RacePlotSnapshot>,
-  myTeam: 1 | 2,
-  px: number,
-  py: number,
-  selected: 'AUTO' | RacePlotActionType = 'AUTO'
-): { plot: RacePlotSnapshot; dist: number; standX: number; standY: number } | null {
-  const teamPlots = plots.filter((p) => p.team === myTeam);
-  if (teamPlots.length === 0) return null;
-
-  const eligible = teamPlots.filter((p) => isRacePlotEligibleForTool(p, selected));
-  const pool = eligible.length > 0 ? eligible : teamPlots;
-  const half = PLANTING_RACE_PLOT_SIZE * 0.5;
-
-  let best: RacePlotSnapshot | null = null;
-  let bestScore = Number.POSITIVE_INFINITY;
-  let bestDist = Number.POSITIVE_INFINITY;
-
-  for (const p of pool) {
-    const cx = p.tx + half;
-    const cy = p.ty + half;
-    const dist = Math.hypot(cx - px, cy - py);
-    let priorityBias = 0;
-    if (selected === 'AUTO') {
-      if (p.stage === 'READY') priorityBias = -8.5;
-      else if (p.stage === 'PLANTED' && !p.watered) priorityBias = -4.2;
-      else if (p.stage === 'TILLED') priorityBias = -2.8;
-      else if (p.stage === 'EMPTY') priorityBias = -1.4;
-      else if (p.stage === 'GROWING' && !p.watered) priorityBias = -1.1;
-      else if (p.stage === 'GROWING' && !p.fertilized) priorityBias = 0.5;
-    }
-    const score = dist + priorityBias;
-    if (score < bestScore) {
-      bestScore = score;
-      best = p;
-      bestDist = dist;
-    }
-  }
-
-  if (!best) return null;
-  const stand = getPlantingRacePlotStandPos(best);
-  return { plot: best, dist: bestDist, standX: stand.x, standY: stand.y };
 }
