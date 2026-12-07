@@ -4,10 +4,10 @@ import { SCENE_MAPS } from './maps';
 
 export type CollisionFacingDir = 'DOWN' | 'UP' | 'LEFT' | 'RIGHT';
 
-export const PLAYER_COLLISION_RADIUS = 0.27;
-export const NPC_COLLISION_RADIUS = 0.27;
-export const ROBOT_TANAH_COLLISION_RADIUS = 0.34;
-export const ROBOT_API_COLLISION_RADIUS = 0.38;
+export const PLAYER_COLLISION_RADIUS = 0.20;
+export const NPC_COLLISION_RADIUS = 0.21;
+export const ROBOT_TANAH_COLLISION_RADIUS = 0.26;
+export const ROBOT_API_COLLISION_RADIUS = 0.28;
 
 export interface DynamicCollider {
   id: string;
@@ -195,10 +195,10 @@ export function moveWithSlide(
 
   let curX = startX;
   let curY = startY;
-  const subSteps = Math.max(1, Math.ceil(totalLen / 0.16));
+  const subSteps = Math.max(1, Math.ceil(totalLen / 0.14));
   const sx = dx / subSteps;
   const sy = dy / subSteps;
-  const cornerSlideOffsets = [0.16, -0.16, 0.34, -0.34];
+  const cornerSlideOffsets = [0.12, -0.12, 0.24, -0.24, 0.38, -0.38, 0.52, -0.52];
 
   let blockedByStatic = false;
   let blockedByPlayer = false;
@@ -228,7 +228,7 @@ export function moveWithSlide(
     if (direct.blockedByEntity) blockedByEntity = true;
     if (direct.blocker) lastBlocker = direct.blocker;
 
-    // 1. If blocked by a circular dynamic entity, try smooth tangential slide around it
+    // 1. If blocked by a circular dynamic entity, try smooth tangential slide or perpendicular sidestep around it
     if (direct.blocker && !direct.blockedByStatic) {
       const b = direct.blocker;
       const nx = curX - b.x;
@@ -238,32 +238,41 @@ export function moveWithSlide(
         const ux = nx / nLen;
         const uy = ny / nLen;
         const vn = sx * ux + sy * uy;
+        const stepMag = Math.hypot(sx, sy);
+        let slidDynamic = false;
         if (vn < 0) {
           const tx = sx - vn * ux;
           const ty = sy - vn * uy;
           const tLen = Math.hypot(tx, ty);
-          if (tLen > 0.025) {
-            const slideScale = Math.min(1.0, Math.hypot(sx, sy) / tLen);
-            const candX = curX + tx * slideScale + ux * 0.008;
-            const candY = curY + ty * slideScale + uy * 0.008;
-            const tangCheck = inspectMovePosition(
-              scene,
-              curX,
-              curY,
-              candX,
-              candY,
-              radius,
-              worldObjects,
-              colliders,
-              ignoreId
-            );
-            if (tangCheck.ok) {
+          if (tLen > 0.015) {
+            const slideScale = Math.min(1.0, stepMag / tLen);
+            const candX = curX + tx * slideScale + ux * 0.01;
+            const candY = curY + ty * slideScale + uy * 0.01;
+            if (
+              inspectMovePosition(scene, curX, curY, candX, candY, radius, worldObjects, colliders, ignoreId).ok
+            ) {
               curX = candX;
               curY = candY;
-              continue;
+              slidDynamic = true;
             }
           }
         }
+        // Head-on fallback: gently sidestep perpendicularly around NPCs so narrow paths never stall
+        if (!slidDynamic && stepMag > 0.0001) {
+          for (const sign of [1, -1]) {
+            const px = -uy * sign * stepMag * 0.85 + ux * 0.012;
+            const py = ux * sign * stepMag * 0.85 + uy * 0.012;
+            if (
+              inspectMovePosition(scene, curX, curY, curX + px, curY + py, radius, worldObjects, colliders, ignoreId).ok
+            ) {
+              curX += px;
+              curY += py;
+              slidDynamic = true;
+              break;
+            }
+          }
+        }
+        if (slidDynamic) continue;
       }
     }
 
@@ -312,7 +321,7 @@ export function moveWithSlide(
           inspectMovePosition(scene, curX, curY, curX + sx, curY + off, radius, worldObjects, colliders, ignoreId).ok &&
           inspectMovePosition(scene, curX, curY, curX, curY + off, radius, worldObjects, colliders, ignoreId).ok
         ) {
-          const nudge = Math.sign(off) * Math.min(Math.abs(sx), 0.14);
+          const nudge = Math.sign(off) * Math.min(Math.abs(sx) * 0.95, 0.20);
           if (
             inspectMovePosition(scene, curX, curY, curX, curY + nudge, radius, worldObjects, colliders, ignoreId).ok
           ) {
@@ -328,7 +337,7 @@ export function moveWithSlide(
           inspectMovePosition(scene, curX, curY, curX + off, curY + sy, radius, worldObjects, colliders, ignoreId).ok &&
           inspectMovePosition(scene, curX, curY, curX + off, curY, radius, worldObjects, colliders, ignoreId).ok
         ) {
-          const nudge = Math.sign(off) * Math.min(Math.abs(sy), 0.14);
+          const nudge = Math.sign(off) * Math.min(Math.abs(sy) * 0.95, 0.20);
           if (
             inspectMovePosition(scene, curX, curY, curX + nudge, curY, radius, worldObjects, colliders, ignoreId).ok
           ) {

@@ -13,8 +13,8 @@ import {
   User,
 } from 'firebase/auth';
 import {
-  disableNetwork,
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
 } from 'firebase/firestore';
@@ -33,17 +33,18 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
-const WRITE_COOLDOWN_KEY = 'bk_firestore_write_cooldown_until';
-const QUOTA_EXCEEDED_KEY = 'bk_firestore_quota_exceeded_until';
+const LEGACY_WRITE_COOLDOWN_KEY = 'bk_firestore_write_cooldown_until';
+const LEGACY_QUOTA_EXCEEDED_KEY = 'bk_firestore_quota_exceeded_until';
 const LEGACY_QUOTA_LOCK_KEY = '__firestore_quota_exceeded';
-const DEFAULT_WRITE_COOLDOWN_MS = 20 * 60 * 1000; // 20 minutes auto-reset window
+const WRITE_COOLDOWN_KEY = 'bk_firestore_write_cooldown_v2_until';
+const DEFAULT_WRITE_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes auto-reset window for writes only
 
-// Clean up any legacy permanent lockout flag from earlier builds
+// Clean up any legacy lockout flags from earlier builds so Firestore reads/sync immediately recover
 if (typeof window !== 'undefined') {
   try {
-    if (localStorage.getItem(LEGACY_QUOTA_LOCK_KEY) !== null) {
-      localStorage.removeItem(LEGACY_QUOTA_LOCK_KEY);
-    }
+    localStorage.removeItem(LEGACY_WRITE_COOLDOWN_KEY);
+    localStorage.removeItem(LEGACY_QUOTA_EXCEEDED_KEY);
+    localStorage.removeItem(LEGACY_QUOTA_LOCK_KEY);
     delete (window as unknown as { __firestoreQuotaExceeded?: boolean }).__firestoreQuotaExceeded;
   } catch {
     // Ignore storage access errors in restricted frames
@@ -140,7 +141,7 @@ export function isFirestoreWritePaused(): boolean {
 }
 
 export function markFirestoreWriteQuotaExceeded(durationMs = DEFAULT_WRITE_COOLDOWN_MS): void {
-  const until = Date.now() + Math.max(60_000, durationMs);
+  const until = Date.now() + Math.max(60_000, Math.min(durationMs, 10 * 60 * 1000));
   if (typeof window !== 'undefined') {
     (window as unknown as { __bkFirestoreWritePausedUntil?: number }).__bkFirestoreWritePausedUntil =
       until;
@@ -149,84 +150,22 @@ export function markFirestoreWriteQuotaExceeded(durationMs = DEFAULT_WRITE_COOLD
     } catch {
       // Ignore storage restrictions
     }
-    void disableNetwork(db).catch(() => {});
-    // Notify server storage so other preview windows/URLs also avoid write storms
-    void fetch('/api/sync/report-quota-exceeded', { method: 'POST' }).catch(() => {});
-  }
-}
-
-// Check server quota status on startup to avoid any failed write attempts
-if (typeof window !== 'undefined') {
-  try {
-    const rawWrite = localStorage.getItem(WRITE_COOLDOWN_KEY);
-    const rawQuota = localStorage.getItem(QUOTA_EXCEEDED_KEY);
-    const now = Date.now();
-    if (
-      (rawWrite && Number(rawWrite) > now) ||
-      (rawQuota && Number(rawQuota) > now)
-    ) {
-      void disableNetwork(db).catch(() => {});
-    } else {
-      // Query server status endpoint
-      void fetch('/api/sync/status')
-        .then((r) => r.json())
-        .then((data: { firestoreWriteQuotaExceeded?: boolean; quotaExceededUntil?: number }) => {
-          if (data?.firestoreWriteQuotaExceeded) {
-            const until = data.quotaExceededUntil || Date.now() + 60 * 60 * 1000;
-            (window as unknown as { __bkFirestoreWritePausedUntil?: number }).__bkFirestoreWritePausedUntil =
-              until;
-            try {
-              localStorage.setItem(WRITE_COOLDOWN_KEY, String(until));
-            } catch {
-              // Ignore
-            }
-            void disableNetwork(db).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
-  } catch {
-    // Ignore storage restrictions
   }
 }
 
 export function isFirestoreQuotaExceeded(): boolean {
-  let until = 0;
-  if (typeof window !== 'undefined') {
-    const w = window as unknown as { __bkFirestoreQuotaPausedUntil?: number };
-    if (typeof w.__bkFirestoreQuotaPausedUntil === 'number') {
-      until = w.__bkFirestoreQuotaPausedUntil;
-    }
-    try {
-      const raw = localStorage.getItem(QUOTA_EXCEEDED_KEY);
-      if (raw) {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed) && parsed > until) {
-          until = parsed;
-        }
-      }
-    } catch {
-      // Ignore storage restrictions
-    }
-  }
-  if (until > 0 && Date.now() >= until) {
-    clearFirestoreWriteCooldown();
-    return false;
-  }
-  return until > 0;
+  return isFirestoreWritePaused();
 }
 
-export function markFirestoreQuotaExceeded(durationMs = 30 * 60 * 1000): void {
-  const until = Date.now() + Math.max(60_000, durationMs);
-  if (typeof window !== 'undefined') {
-    (window as unknown as { __bkFirestoreQuotaPausedUntil?: number }).__bkFirestoreQuotaPausedUntil = until;
-    try {
-      localStorage.setItem(QUOTA_EXCEEDED_KEY, String(until));
-    } catch {
-      // Ignore storage restrictions
-    }
-    void disableNetwork(db).catch(() => {});
-    void fetch('/api/sync/report-quota-exceeded', { method: 'POST' }).catch(() => {});
+export function markFirestoreQuotaExceeded(durationMs = DEFAULT_WRITE_COOLDOWN_MS): void {
+  markFirestoreWriteQuotaExceeded(durationMs);
+}
+
+export async function ensureFirestoreOnline(): Promise<void> {
+  try {
+    await enableNetwork(db);
+  } catch {
+    // Ignore network enable errors in offline environments
   }
 }
 
@@ -238,26 +177,24 @@ export function clearFirestoreWriteCooldown(): void {
       .__bkFirestoreQuotaPausedUntil;
     try {
       localStorage.removeItem(WRITE_COOLDOWN_KEY);
-      localStorage.removeItem(QUOTA_EXCEEDED_KEY);
+      localStorage.removeItem(LEGACY_WRITE_COOLDOWN_KEY);
+      localStorage.removeItem(LEGACY_QUOTA_EXCEEDED_KEY);
       localStorage.removeItem(LEGACY_QUOTA_LOCK_KEY);
     } catch {
       // Ignore storage restrictions
     }
   }
+  void enableNetwork(db).catch(() => {});
 }
 
-// Startup connection check (skipped if quota is already exceeded or paused)
+// Startup connection check (never disables Firestore network)
 export async function testConnection(): Promise<void> {
-  if (isFirestoreQuotaExceeded() || isFirestoreWritePaused()) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     const errStr = error instanceof Error ? error.message : String(error);
     if (errStr.includes('the client is offline') || isOfflineError(error)) {
       console.warn('Firestore connectivity check: client is currently offline.');
-    } else if (isQuotaError(error)) {
-      markFirestoreQuotaExceeded();
-      console.warn('Firestore quota exceeded during startup check. Network disabled.');
     }
   }
 }

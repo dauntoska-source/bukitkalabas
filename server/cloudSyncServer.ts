@@ -31,21 +31,14 @@ interface StoredUserSaveFile {
 
 const STATUS_FILE = path.resolve(__dirname, '../data/quota_status.json');
 
-// Quota state - default to paused for today since project 1085658214999 hit free tier daily write limit
-let firestoreQuotaExceededUntil = Date.now() + 24 * 60 * 60 * 1000;
+// Quota state defaults to 0 (active). Never lock Firestore on startup.
+let firestoreQuotaExceededUntil = 0;
 
 try {
   if (fs.existsSync(STATUS_FILE)) {
-    const rawStatus = fs.readFileSync(STATUS_FILE, 'utf-8');
-    const parsed = JSON.parse(rawStatus) as { firestoreQuotaExceededUntil?: number };
-    if (typeof parsed.firestoreQuotaExceededUntil === 'number') {
-      firestoreQuotaExceededUntil = parsed.firestoreQuotaExceededUntil;
-    }
-  } else {
-    // Record current initial quota lock to status file
     fs.writeFileSync(
       STATUS_FILE,
-      JSON.stringify({ firestoreQuotaExceededUntil }, null, 2),
+      JSON.stringify({ firestoreQuotaExceededUntil: 0 }, null, 2),
       'utf-8'
     );
   }
@@ -57,17 +50,8 @@ export function isFirestoreQuotaExceededServer(): boolean {
   return firestoreQuotaExceededUntil > Date.now();
 }
 
-export function reportFirestoreQuotaExceededServer(durationMs = 24 * 60 * 60 * 1000): void {
-  firestoreQuotaExceededUntil = Date.now() + durationMs;
-  try {
-    fs.writeFileSync(
-      STATUS_FILE,
-      JSON.stringify({ firestoreQuotaExceededUntil }, null, 2),
-      'utf-8'
-    );
-  } catch {
-    // Ignore status save error
-  }
+export function reportFirestoreQuotaExceededServer(durationMs = 5 * 60 * 1000): void {
+  firestoreQuotaExceededUntil = Date.now() + Math.min(durationMs, 10 * 60 * 1000);
 }
 
 // Handler: GET /api/sync/status

@@ -237,7 +237,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
 
   const inspectedArea = areas.find((a) => a.id === selectedId) ?? areas[6];
   const inspectedKbt =
-    inspectedArea.id !== 'HOUSE' && inspectedArea.id !== 'ARCADE_ARENA'
+    inspectedArea.id !== 'HOUSE' &&
+    inspectedArea.id !== 'ARCADE_ARENA' &&
+    inspectedArea.id !== 'PLANTING_RACE'
       ? KBT_STATIONS[inspectedArea.id]
       : null;
   const currentAreaMeta = areas.find((a) => a.id === effectiveScene);
@@ -861,7 +863,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     )}
 
                     {/* KBT1 / KBT2 by TMD Fast-Travel Kiosk Marker */}
-                    {area.id !== 'HOUSE' && area.id !== 'ARCADE_ARENA' && (() => {
+                    {area.id !== 'HOUSE' &&
+                      area.id !== 'ARCADE_ARENA' &&
+                      area.id !== 'PLANTING_RACE' &&
+                      (() => {
                       const kbt = KBT_STATIONS[area.id];
                       const isKbt2 = kbt.variant === 'KBT2';
                       const kx = area.x + kbt.mapRelX * area.w;

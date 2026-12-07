@@ -71,45 +71,42 @@ export async function fetchArcadeProfile(userId: string): Promise<ArcadeProfileS
     console.warn('[ArcadeSync] Server profile read error:', err);
   }
 
-  // 2. Fallback to Firestore if not quota paused
-  if (!isFirestoreWritePaused()) {
-    try {
-      const snap = await getDoc(doc(db, 'arcadeProfiles', userId));
-      if (!snap.exists()) return null;
-      const d = snap.data() as Record<string, unknown>;
-      const rawPartner = typeof d.lastPartnerId === 'string' ? d.lastPartnerId : 'robot_tanah';
-      const lastPartnerId: ArcadePartnerId = Object.prototype.hasOwnProperty.call(
-        ARCADE_PARTNERS,
-        rawPartner
-      )
-        ? (rawPartner as ArcadePartnerId)
-        : 'robot_tanah';
-      const prof: ArcadeProfileSummary = {
-        userId,
-        displayName: typeof d.displayName === 'string' ? d.displayName : 'Pemain Bukit Kalabas',
-        playerName: typeof d.playerName === 'string' ? d.playerName : 'Petani',
-        farmName: typeof d.farmName === 'string' ? d.farmName : 'Kebun Ku',
-        level: typeof d.level === 'number' ? Math.max(1, Math.floor(d.level)) : 1,
-        wins: typeof d.wins === 'number' ? Math.max(0, Math.floor(d.wins)) : 0,
-        losses: typeof d.losses === 'number' ? Math.max(0, Math.floor(d.losses)) : 0,
-        netGoldEarned: typeof d.netGoldEarned === 'number' ? Math.round(d.netGoldEarned) : 0,
-        lastPartnerId,
-        updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
-      };
-      // Cache to server
-      void saveServerArcadeProfile(userId, prof);
-      return prof;
-    } catch (error) {
-      if (isQuotaError(error)) {
-        markFirestoreWriteQuotaExceeded();
-        console.warn('Arcade profile fetch skipped: Firestore read quota reached.');
-        return null;
-      }
-      if (isOfflineError(error)) {
-        return null;
-      }
-      console.warn('Non-fatal arcade profile read notice:', error);
+  // 2. Fallback to Firestore (reads are never blocked by write pause)
+  try {
+    const snap = await getDoc(doc(db, 'arcadeProfiles', userId));
+    if (!snap.exists()) return null;
+    const d = snap.data() as Record<string, unknown>;
+    const rawPartner = typeof d.lastPartnerId === 'string' ? d.lastPartnerId : 'robot_tanah';
+    const lastPartnerId: ArcadePartnerId = Object.prototype.hasOwnProperty.call(
+      ARCADE_PARTNERS,
+      rawPartner
+    )
+      ? (rawPartner as ArcadePartnerId)
+      : 'robot_tanah';
+    const prof: ArcadeProfileSummary = {
+      userId,
+      displayName: typeof d.displayName === 'string' ? d.displayName : 'Pemain Bukit Kalabas',
+      playerName: typeof d.playerName === 'string' ? d.playerName : 'Petani',
+      farmName: typeof d.farmName === 'string' ? d.farmName : 'Kebun Ku',
+      level: typeof d.level === 'number' ? Math.max(1, Math.floor(d.level)) : 1,
+      wins: typeof d.wins === 'number' ? Math.max(0, Math.floor(d.wins)) : 0,
+      losses: typeof d.losses === 'number' ? Math.max(0, Math.floor(d.losses)) : 0,
+      netGoldEarned: typeof d.netGoldEarned === 'number' ? Math.round(d.netGoldEarned) : 0,
+      lastPartnerId,
+      updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+    };
+    // Cache to server
+    void saveServerArcadeProfile(userId, prof);
+    return prof;
+  } catch (error) {
+    if (isQuotaError(error)) {
+      console.warn('Arcade profile fetch skipped: Firestore read quota reached.');
+      return null;
     }
+    if (isOfflineError(error)) {
+      return null;
+    }
+    console.warn('Non-fatal arcade profile read notice:', error);
   }
 
   return null;

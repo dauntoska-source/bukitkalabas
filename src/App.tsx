@@ -35,6 +35,7 @@ import { VendingModal } from './components/VendingModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { ArcadeModal } from './components/ArcadeModal';
 import { ArcadeArenaHud } from './components/ArcadeArenaHud';
+import { PlantingRaceHud, RaceToolSelection } from './components/PlantingRaceHud';
 import {
   CROPS,
   DAY_MAX_MINUTES,
@@ -82,6 +83,7 @@ import {
   POS_JAGA_LAYOUT,
   ARCADE_BUILDING_LAYOUT,
   BALAI_DESA_LAYOUT,
+  PLANTING_RACE_PLOTS_DEF,
   PT3_LAYOUT,
   TAMBAK_MINA_JAYA_LAYOUT,
   TERNAK_SENO_LAYOUT,
@@ -233,6 +235,7 @@ import { buildCloudSlotMetadata, deleteCloudSlot, uploadSlotToCloud } from './ut
 import {
   ARCADE_ARENA_BOUNDS,
   ArcadeClientMessage,
+  ArcadeGameMode,
   ArcadeLobbyStatusPayload,
   ArcadeMatchFinishedPayload,
   ArcadeMatchSnapshot,
@@ -240,6 +243,9 @@ import {
   ArcadeServerMessage,
   ArcadeStakeTier,
   ArcadeWeaponId,
+  PLANTING_RACE_BOUNDS,
+  PLANTING_RACE_PLOT_SIZE,
+  RacePlotActionType,
 } from './types/arcade';
 import {
   ArcadeProfileSummary,
@@ -275,11 +281,13 @@ import {
   countBotSeasonalSeeds,
   getBotForagePriorityTier,
   getBotReturnHomeCutoffMinutes,
+  getPlantingRacePlotStandPos,
   hasBotFarmWork,
   isBotFruitTreeObject,
   isBotKalabasObject,
   isBotOtherItemForageObject,
   isBotSellableSlot,
+  pickBestPlantingRacePlot,
   pickResumeBotWorkStage,
   shouldBotSkipFarming,
 } from './utils/botHelpers';
@@ -349,6 +357,7 @@ const SCENE_PORTAL_GRAPH: Record<SceneId, Array<{ to: SceneId; tx: number; ty: n
   ],
   AREA_3B: [{ to: 'CLIFF', tx: 63, ty: 0 }],
   ARCADE_ARENA: [],
+  PLANTING_RACE: [],
 };
 
 function getNextPortalHop(from: SceneId, target: SceneId): { to: SceneId; tx: number; ty: number } | null {
@@ -634,6 +643,7 @@ const SAFE_SCENE_SPAWNS: Record<SceneId, [number, number]> = {
   PEAK: [21.0, 2.0],
   CLIFF: [21.0, 39.5],
   ARCADE_ARENA: [10.0, 21.0],
+  PLANTING_RACE: [13.5, 26.5],
 };
 
 function sanitizeSlot(slot: InventorySlot | null | undefined): InventorySlot | null {
@@ -743,7 +753,8 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
     typeof raw.scene === 'string' && Object.prototype.hasOwnProperty.call(SCENE_MAPS, raw.scene)
       ? (raw.scene as SceneId)
       : base.scene;
-  const scene: SceneId = rawScene === 'ARCADE_ARENA' ? 'AREA_1A' : rawScene;
+  const scene: SceneId =
+    rawScene === 'ARCADE_ARENA' || rawScene === 'PLANTING_RACE' ? 'AREA_1A' : rawScene;
   const season =
     typeof raw.season === 'string' && Object.prototype.hasOwnProperty.call(SEASONS, raw.season)
       ? raw.season
@@ -763,7 +774,7 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
 
   let playerX = typeof raw.playerX === 'number' && Number.isFinite(raw.playerX) ? raw.playerX : base.playerX;
   let playerY = typeof raw.playerY === 'number' && Number.isFinite(raw.playerY) ? raw.playerY : base.playerY;
-  if (rawScene === 'ARCADE_ARENA') {
+  if (rawScene === 'ARCADE_ARENA' || rawScene === 'PLANTING_RACE') {
     playerX = ARCADE_BUILDING_LAYOUT.talkPos.x;
     playerY = ARCADE_BUILDING_LAYOUT.talkPos.y;
   }
@@ -1237,6 +1248,12 @@ export default function App() {
     }
   }, []);
 
+  const [arcadeSelectedGameMode, setArcadeSelectedGameMode] =
+    useState<ArcadeGameMode>('PLANTING_RACE');
+  const [plantingRaceSelectedTool, setPlantingRaceSelectedTool] =
+    useState<RaceToolSelection>('AUTO');
+  const plantingRaceSelectedToolRef = useRef<RaceToolSelection>('AUTO');
+  plantingRaceSelectedToolRef.current = plantingRaceSelectedTool;
   const [arcadeSelectedStake, setArcadeSelectedStake] = useState<ArcadeStakeTier>(1000);
   const [arcadeSelectedPartner, setArcadeSelectedPartner] =
     useState<ArcadePartnerId>('robot_tanah');
@@ -1375,6 +1392,14 @@ export default function App() {
   arcadeSelectedWeaponRef.current = arcadeSelectedWeapon;
   const arcadeAimRef = useRef<{ x: number; y: number }>({ x: 21, y: 21 });
   const arcadeMoveTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const plantingRacePendingPlotRef = useRef<{
+    plotId: number;
+    actionKind?: RacePlotActionType;
+    destX: number;
+    destY: number;
+  } | null>(null);
+  const plantingRaceLastAutoActionRef = useRef<number>(0);
+  const plantingRaceLastMoveZeroRef = useRef<boolean>(true);
   const arcadeAttackQueuedRef = useRef<boolean>(false);
   const arcadeLastInputSentRef = useRef<number>(0);
   const arcadeLastProjIdsRef = useRef<Set<string>>(new Set());
@@ -1412,7 +1437,7 @@ export default function App() {
       const isExplicitSave = targetSlot !== undefined || phaseRef.current === 'PAUSED' || phaseRef.current === 'TITLE_MENU';
       if (
         uid &&
-        (isExplicitSave || now - lastCloudSyncTimeRef.current >= 120000)
+        (isExplicitSave || now - lastCloudSyncTimeRef.current >= 45000)
       ) {
         lastCloudSyncTimeRef.current = now;
         uploadSlotToCloud(uid, slot, { ...data, savedAt })
@@ -1436,6 +1461,34 @@ export default function App() {
       console.error('Failed to save progress:', err);
     }
   }, [updateCloudSlotState]);
+
+  // Flush active save to Google Cloud when tab is hidden or page is closing
+  useEffect(() => {
+    const flushCloudOnExit = () => {
+      if (phaseRef.current !== 'PLAYING' && phaseRef.current !== 'PAUSED') return;
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
+      const now = Date.now();
+      if (now - lastCloudSyncTimeRef.current < 5000) return;
+      lastCloudSyncTimeRef.current = now;
+      const slot = activeSlotRef.current;
+      const savedAt = writeRawSaveSlot(slot, gameRef.current, uid);
+      void uploadSlotToCloud(uid, slot, { ...gameRef.current, savedAt }).catch(() => {});
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushCloudOnExit();
+      }
+    };
+
+    window.addEventListener('pagehide', flushCloudOnExit);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushCloudOnExit);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   // Auto-save to browser localStorage whenever coins (gold), level (xp), or items change during gameplay
   useEffect(() => {
@@ -3192,7 +3245,10 @@ export default function App() {
         soundEngine.startBgm();
       }
       if (e.key === 'Escape') {
-        if (phaseRef.current === 'PLAYING' && gameRef.current.scene === 'ARCADE_ARENA') {
+        if (
+          phaseRef.current === 'PLAYING' &&
+          (gameRef.current.scene === 'ARCADE_ARENA' || gameRef.current.scene === 'PLANTING_RACE')
+        ) {
           return;
         }
         if (phaseRef.current === 'PLAYING') setPhase('PAUSED');
@@ -3225,7 +3281,10 @@ export default function App() {
       }
 
       if (e.key === 'm' || e.key === 'M') {
-        if (phaseRef.current === 'PLAYING' && gameRef.current.scene === 'ARCADE_ARENA') {
+        if (
+          phaseRef.current === 'PLAYING' &&
+          (gameRef.current.scene === 'ARCADE_ARENA' || gameRef.current.scene === 'PLANTING_RACE')
+        ) {
           return;
         }
         if (phaseRef.current === 'PLAYING') {
@@ -3257,6 +3316,12 @@ export default function App() {
         }
         keysRef.current.clear();
         return;
+      }
+
+      if (gameRef.current.scene === 'PLANTING_RACE') {
+        if (e.key >= '1' && e.key <= '9') {
+          return;
+        }
       }
 
       if (e.key >= '1' && e.key <= '9') {
@@ -3346,7 +3411,7 @@ export default function App() {
   }, []);
 
   const performBotPcTrade = useCallback(
-    (buySeeds = true) => {
+    (buySeeds = true): { soldCount: number; boughtTotal: number } => {
       soundEngine.playCoin();
       const prev = gameRef.current;
       let nextInv = prev.inventory.map((s) => ({ ...s }));
@@ -3470,6 +3535,7 @@ export default function App() {
       } else {
         showToast('Bot AI: Transaksi TaniNet selesai.');
       }
+      return { soldCount, boughtTotal };
     },
     [addItemToBag, addMoneyAndXp, persistSave, removeItemFromBag, showToast]
   );
@@ -3515,6 +3581,17 @@ export default function App() {
     }
     const isSkipped = (k: string) => (botSkipTargetsRef.current.get(k) ?? 0) > nowSec;
 
+    const botSceneColliders = buildSceneColliders(cur.scene, cur, {
+      includePlayer: false,
+      playerX: cur.playerX,
+      playerY: cur.playerY,
+    });
+    const botBlockedEntities = botSceneColliders.map((c) => ({
+      x: c.x,
+      y: c.y,
+      isPlayer: c.isPlayer,
+    }));
+
     const tryMoveTo = (
       tx: number,
       ty: number,
@@ -3523,15 +3600,27 @@ export default function App() {
       skipKey?: string
     ): boolean => {
       if (skipKey && isSkipped(skipKey)) return false;
-      const p = findPathToTile(
+      let p = findPathToTile(
         cur.scene,
         cur.playerX,
         cur.playerY,
         tx,
         ty,
         cur.worldObjects,
-        allowAdjacent
+        allowAdjacent,
+        { blockedEntities: botBlockedEntities }
       );
+      if (p.length === 0 && botBlockedEntities.length > 0) {
+        p = findPathToTile(
+          cur.scene,
+          cur.playerX,
+          cur.playerY,
+          tx,
+          ty,
+          cur.worldObjects,
+          allowAdjacent
+        );
+      }
       if (p.length === 0) {
         if (skipKey) botSkipTargetsRef.current.set(skipKey, nowSec + 6);
         return false;
@@ -3683,7 +3772,6 @@ export default function App() {
         routeToScene('HOUSE');
       } else if (hasSellables && !isSkipped('pc:trade') && cur.timeMinutes < 1380) {
         if (tryMoveTo(24, 10, { type: 'BOT_PC_TRADE', buySeeds: false }, true, 'house:pc')) {
-          botSkipTargetsRef.current.set('pc:trade', nowSec + 10);
           return;
         }
         tryMoveTo(23, 9, { type: 'BOT_SLEEP' }, true, 'house:bed');
@@ -3691,6 +3779,24 @@ export default function App() {
         tryMoveTo(23, 9, { type: 'BOT_SLEEP' }, true, 'house:bed');
       }
       return;
+    }
+
+    // 0c. Recovery via WC at house if health is critically low and no food left
+    if (
+      cur.stats.health <= 32 &&
+      !cur.soldAssets?.house &&
+      (cur.wcCountToday ?? 0) < 2 &&
+      !isSkipped('house:wc') &&
+      cur.timeMinutes < returnHomeCutoff - 25
+    ) {
+      if (cur.scene !== 'HOUSE') {
+        if (routeToScene('HOUSE')) return;
+      } else {
+        const wcZone = SCENE_MAPS.HOUSE.interactZones.find((z) => z.id === 'WC');
+        if (wcZone && tryMoveTo(9, 7, { type: 'ZONE', zone: wcZone }, true, 'house:wc')) {
+          return;
+        }
+      }
     }
 
     // Continue multi-scene route cleanly without getting sidetracked in intermediate scenes
@@ -3767,9 +3873,25 @@ export default function App() {
       return tryMoveTo(ntx, nty, { type: 'BOT_VIDIA_SELL' }, true, 'vidia:sell');
     };
 
+    const getForageResumeOpts = () => ({
+      includeForaging: !botForagePassDoneRef.current,
+      fruitCapReached:
+        botForageFruitTripRef.current >= 12 ||
+        (botForageFruitTripRef.current >= 4 && cur.timeMinutes >= 780),
+      itemCapReached:
+        botForageItemTripRef.current >= 14 ||
+        (botForageItemTripRef.current >= 4 && cur.timeMinutes >= 1020),
+      kalabasCapReached:
+        botForageKalabasTripRef.current >= 14 ||
+        (botForageKalabasTripRef.current >= 4 && cur.timeMinutes >= 1170),
+    });
+
     const pickResumeWorkStage = (): BotDailyStage => {
-      const next = pickResumeBotWorkStage(cur, isSkipped);
+      const next = pickResumeBotWorkStage(cur, isSkipped, getForageResumeOpts());
       if (next === 'FISHING') {
+        if (bagFull && !hasSellables) {
+          return 'DONE_TODAY';
+        }
         botFishAreaDoneRef.current = { AREA_1A: false, AREA_1D: false, FOREST: false };
         botForestFishTripRef.current = 0;
       }
@@ -3791,14 +3913,13 @@ export default function App() {
         } else {
           const botWcCount = cur.wcCountToday ?? 0;
           const botMaxStat = getMaxPlayerStat(getPlayerLevel(cur.xp));
-          if (botWcCount < 2 && cur.stats.health < botMaxStat * 0.75) {
+          if (botWcCount < 2 && cur.stats.health < botMaxStat * 0.75 && !isSkipped('house:wc')) {
             const wcZone = SCENE_MAPS.HOUSE.interactZones.find((z) => z.id === 'WC');
             if (wcZone && tryMoveTo(9, 7, { type: 'ZONE', zone: wcZone }, true, 'house:wc')) {
               return;
             }
           }
           if (tryMoveTo(24, 10, { type: 'BOT_PC_TRADE', buySeeds: true }, true, 'house:pc')) {
-            botSkipTargetsRef.current.set('pc:trade', nowSec + 10);
             return;
           }
         }
@@ -3974,7 +4095,7 @@ export default function App() {
         } else {
           const botWcCount = cur.wcCountToday ?? 0;
           const botMaxStat = getMaxPlayerStat(getPlayerLevel(cur.xp));
-          if (botWcCount < 2 && cur.stats.health < botMaxStat * 0.75) {
+          if (botWcCount < 2 && cur.stats.health < botMaxStat * 0.75 && !isSkipped('house:wc')) {
             const wcZone = SCENE_MAPS.HOUSE.interactZones.find((z) => z.id === 'WC');
             if (wcZone && tryMoveTo(9, 7, { type: 'ZONE', zone: wcZone }, true, 'house:wc')) {
               return;
@@ -3983,7 +4104,6 @@ export default function App() {
           if (
             tryMoveTo(24, 10, { type: 'BOT_PC_TRADE', buySeeds: shouldBuyDuringSell }, true, 'house:pc')
           ) {
-            botSkipTargetsRef.current.set('pc:trade', nowSec + 10);
             return;
           }
         }
@@ -3998,11 +4118,11 @@ export default function App() {
 
     // === TAHAP 3: FORAGING BUAH (FOREST -> ORCHARD: mangga, durian, kelapa) ===
     if (botDailyStageRef.current === 'FORAGE_FRUITS') {
-      const fruitPassDone =
-        !botForagePassDoneRef.current &&
-        (botForageFruitTripRef.current >= 12 ||
-          (botForageFruitTripRef.current >= 4 && cur.timeMinutes >= 780));
-      if (!fruitPassDone) {
+      const fruitCapReached =
+        botForagePassDoneRef.current ||
+        botForageFruitTripRef.current >= 12 ||
+        (botForageFruitTripRef.current >= 4 && cur.timeMinutes >= 780);
+      if (!fruitCapReached) {
         const getFruitTargets = (sc: SceneId) =>
           cur.worldObjects
             .filter((o) => o.scene === sc && !isSkipped(`obj:${o.id}`) && isBotFruitTreeObject(o))
@@ -4059,11 +4179,11 @@ export default function App() {
 
     // === TAHAP 4: ITEM FORAGING LAINNYA (FOREST -> ORCHARD -> AREA_1D -> AREA_3A -> AREA_3A_WEST) ===
     if (botDailyStageRef.current === 'FORAGE_ITEMS') {
-      const itemPassDone =
-        !botForagePassDoneRef.current &&
-        (botForageItemTripRef.current >= 14 ||
-          (botForageItemTripRef.current >= 4 && cur.timeMinutes >= 1020));
-      if (!itemPassDone) {
+      const itemCapReached =
+        botForagePassDoneRef.current ||
+        botForageItemTripRef.current >= 14 ||
+        (botForageItemTripRef.current >= 4 && cur.timeMinutes >= 1020);
+      if (!itemCapReached) {
         const getOtherItemTargets = (sc: SceneId) =>
           cur.worldObjects
             .filter(
@@ -4129,11 +4249,11 @@ export default function App() {
 
     // === TAHAP 5: FORAGING BUAH KALABAS (AREA_1D -> ORCHARD -> LAB) ===
     if (botDailyStageRef.current === 'FORAGE_KALABAS') {
-      const kalabasPassDone =
-        !botForagePassDoneRef.current &&
-        (botForageKalabasTripRef.current >= 14 ||
-          (botForageKalabasTripRef.current >= 4 && cur.timeMinutes >= 1170));
-      if (!kalabasPassDone) {
+      const kalabasCapReached =
+        botForagePassDoneRef.current ||
+        botForageKalabasTripRef.current >= 14 ||
+        (botForageKalabasTripRef.current >= 4 && cur.timeMinutes >= 1170);
+      if (!kalabasCapReached) {
         const getKalabasTargets = (sc: SceneId) =>
           cur.worldObjects
             .filter((o) => o.scene === sc && !isSkipped(`obj:${o.id}`) && isBotKalabasObject(o))
@@ -4297,10 +4417,10 @@ export default function App() {
         if (cur.scene !== 'HOUSE') {
           if (routeToScene('HOUSE')) return;
         } else if (tryMoveTo(24, 10, { type: 'BOT_PC_TRADE', buySeeds: false }, true, 'house:pc')) {
-          botSkipTargetsRef.current.set('pc:trade', nowSec + 10);
           return;
         }
       }
+      botForagePassDoneRef.current = true;
       const nextWorkStage = pickResumeWorkStage();
       botDailyStageRef.current = nextWorkStage;
       if (nextWorkStage !== 'DONE_TODAY') {
@@ -4324,12 +4444,11 @@ export default function App() {
     }
     if (hasSellables && !isSkipped('pc:trade') && cur.timeMinutes < 1380) {
       if (tryMoveTo(24, 10, { type: 'BOT_PC_TRADE', buySeeds: false }, true, 'house:pc')) {
-        botSkipTargetsRef.current.set('pc:trade', nowSec + 10);
         return;
       }
     }
     tryMoveTo(23, 9, { type: 'BOT_SLEEP' }, true, 'house:bed');
-  }, [catchFishById, removeItemFromBag, selectBotItemSlot]);
+  }, [buildSceneColliders, catchFishById, removeItemFromBag, selectBotItemSlot]);
 
   // Main 60fps Canvas + Physics + Time Loop
   useEffect(() => {
@@ -4407,6 +4526,143 @@ export default function App() {
               facingDirRef.current = myFighter.facingDir;
               isMovingRef.current = myFighter.isMoving;
               walkCycleRef.current = myFighter.walkCycle;
+            }
+          }
+        } else if (phaseRef.current === 'PLAYING' && cur.scene === 'PLANTING_RACE') {
+          const snap = arcadeMatchSnapshotRef.current;
+          const ws = arcadeWsRef.current;
+          const myUid = auth.currentUser?.uid ?? '';
+          if (snap) {
+            const myRacer =
+              snap.racers?.find((r) => r.uid === myUid) ?? snap.racers?.[0];
+            let dx = 0;
+            let dy = 0;
+
+            if (snap.status === 'FIGHTING' && myRacer) {
+              const halfPlot = PLANTING_RACE_PLOTS_DEF.length > 0 ? 0.875 : 0.875;
+              const pendingPlot = plantingRacePendingPlotRef.current;
+              if (pendingPlot) {
+                const plotSnap = snap.racePlots?.find((p) => p.id === pendingPlot.plotId);
+                if (!plotSnap) {
+                  plantingRacePendingPlotRef.current = null;
+                  arcadeMoveTargetRef.current = null;
+                } else {
+                  const plotDist = Math.hypot(
+                    plotSnap.tx + halfPlot - myRacer.x,
+                    plotSnap.ty + halfPlot - myRacer.y
+                  );
+                  const destDist = Math.hypot(
+                    pendingPlot.destX - myRacer.x,
+                    pendingPlot.destY - myRacer.y
+                  );
+                  if (plotDist <= 2.25 || destDist <= 0.28) {
+                    if (myRacer.actionTimer <= 0.05) {
+                      if (ws && ws.readyState === WebSocket.OPEN) {
+                        const actionMsg: ArcadeClientMessage = {
+                          type: 'race:action',
+                          matchId: snap.matchId,
+                          plotId: pendingPlot.plotId,
+                          actionKind: pendingPlot.actionKind,
+                        };
+                        ws.send(JSON.stringify(actionMsg));
+                      }
+                      soundEngine.playHarvest();
+                      plantingRacePendingPlotRef.current = null;
+                      arcadeMoveTargetRef.current = null;
+                    }
+                  } else {
+                    const tdx = pendingPlot.destX - myRacer.x;
+                    const tdy = pendingPlot.destY - myRacer.y;
+                    const dist = Math.hypot(tdx, tdy);
+                    if (dist > 0.22) {
+                      dx = tdx / dist;
+                      dy = tdy / dist;
+                    }
+                  }
+                }
+              } else if (autoPlayRef.current) {
+                const best = pickBestPlantingRacePlot(
+                  snap.racePlots ?? [],
+                  myRacer.team,
+                  myRacer.x,
+                  myRacer.y,
+                  plantingRaceSelectedToolRef.current
+                );
+                if (best) {
+                  const tdx = best.standX - myRacer.x;
+                  const tdy = best.standY - myRacer.y;
+                  const standDist = Math.hypot(tdx, tdy);
+                  if (standDist > 0.28 && best.dist > 1.1) {
+                    dx = tdx / standDist;
+                    dy = tdy / standDist;
+                  }
+                  if (
+                    best.dist <= 2.2 &&
+                    myRacer.actionTimer <= 0.05 &&
+                    now - plantingRaceLastAutoActionRef.current >= 350
+                  ) {
+                    plantingRaceLastAutoActionRef.current = now;
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                      const actionMsg: ArcadeClientMessage = {
+                        type: 'race:action',
+                        matchId: snap.matchId,
+                        plotId: best.plot.id,
+                        actionKind:
+                          plantingRaceSelectedToolRef.current === 'AUTO'
+                            ? undefined
+                            : plantingRaceSelectedToolRef.current,
+                      };
+                      ws.send(JSON.stringify(actionMsg));
+                    }
+                    soundEngine.playHarvest();
+                  }
+                }
+              } else {
+                const tapTarget = arcadeMoveTargetRef.current;
+                if (tapTarget) {
+                  const tdx = tapTarget.x - myRacer.x;
+                  const tdy = tapTarget.y - myRacer.y;
+                  const dist = Math.hypot(tdx, tdy);
+                  if (dist <= 0.25) {
+                    arcadeMoveTargetRef.current = null;
+                  } else {
+                    dx = tdx / dist;
+                    dy = tdy / dist;
+                  }
+                }
+              }
+            }
+
+            if (ws && ws.readyState === WebSocket.OPEN && snap.status === 'FIGHTING') {
+              const isStopped = dx === 0 && dy === 0;
+              if (!isStopped && now - arcadeLastInputSentRef.current >= 45) {
+                arcadeLastInputSentRef.current = now;
+                plantingRaceLastMoveZeroRef.current = false;
+                const msg: ArcadeClientMessage = {
+                  type: 'race:move',
+                  matchId: snap.matchId,
+                  dx,
+                  dy,
+                };
+                ws.send(JSON.stringify(msg));
+              } else if (isStopped && !plantingRaceLastMoveZeroRef.current) {
+                arcadeLastInputSentRef.current = now;
+                plantingRaceLastMoveZeroRef.current = true;
+                const msg: ArcadeClientMessage = {
+                  type: 'race:move',
+                  matchId: snap.matchId,
+                  dx: 0,
+                  dy: 0,
+                };
+                ws.send(JSON.stringify(msg));
+              }
+            }
+            if (myRacer) {
+              cur = { ...cur, playerX: myRacer.x, playerY: myRacer.y };
+              gameRef.current = cur;
+              facingDirRef.current = myRacer.facingDir;
+              isMovingRef.current = myRacer.isMoving;
+              walkCycleRef.current = myRacer.walkCycle;
             }
           }
         } else if (phaseRef.current === 'PLAYING') {
@@ -4577,7 +4833,7 @@ export default function App() {
               const last = botLastCheckPosRef.current;
               if (last.scene === cur.scene && Math.hypot(cur.playerX - last.x, cur.playerY - last.y) < 0.28) {
                 botLastCheckPosRef.current.elapsed += dt;
-                if (botLastCheckPosRef.current.elapsed >= 1.8) {
+                if (botLastCheckPosRef.current.elapsed >= 0.95) {
                   // 1. Free player if standing on a blocked/corner tile
                   if (!isTileWalkableForPlayer(cur.scene, Math.floor(cur.playerX), Math.floor(cur.playerY), cur.worldObjects)) {
                     const safeTile = findNearestWalkableTile(cur.scene, cur.playerX, cur.playerY, cur.worldObjects, 4, true);
@@ -4630,7 +4886,7 @@ export default function App() {
                   botStuckStreakRef.current += 1;
 
                   // 3. Escalate stage if consecutive recoveries fail to produce movement
-                  if (botStuckStreakRef.current >= 4) {
+                  if (botStuckStreakRef.current >= 3) {
                     botStuckStreakRef.current = 0;
                     botTargetSceneRef.current = null;
                     if (
@@ -4905,8 +5161,32 @@ export default function App() {
                       moveTargetRef.current = null;
                       pendingGoalRef.current = null;
                     }
-                  } else if (!mv.blockedByEntity && playerBlockedTimerRef.current >= 0.45) {
+                  } else if (!mv.blockedByEntity && playerBlockedTimerRef.current >= 0.42) {
                     playerBlockedTimerRef.current = 0;
+                    const blockedGoal = pendingGoalRef.current;
+                    if (autoPlayRef.current && blockedGoal) {
+                      const exp = elapsedRef.current + 8;
+                      if (blockedGoal.type === 'PLOT') {
+                        botSkipTargetsRef.current.set(`plot:${blockedGoal.tx}:${blockedGoal.ty}`, exp);
+                        botSkipTargetsRef.current.set(`water:${blockedGoal.tx}:${blockedGoal.ty}`, exp);
+                        botSkipTargetsRef.current.set(`plant:${blockedGoal.tx}:${blockedGoal.ty}`, exp);
+                        botSkipTargetsRef.current.set(`till:${blockedGoal.tx}:${blockedGoal.ty}`, exp);
+                      } else if (blockedGoal.type === 'OBJECT') {
+                        botSkipTargetsRef.current.set(`obj:${blockedGoal.objectId}`, exp);
+                      } else if (blockedGoal.type === 'FISH') {
+                        botSkipTargetsRef.current.set(`fish:${blockedGoal.fishId}`, exp);
+                      } else if (blockedGoal.type === 'ZONE') {
+                        if (blockedGoal.zone.id === 'WELL') botSkipTargetsRef.current.set('farm:well', exp);
+                        else if (blockedGoal.zone.id === 'WC') botSkipTargetsRef.current.set('house:wc', exp);
+                      } else if (blockedGoal.type === 'BOT_KBT_TRAVEL') {
+                        botSkipTargetsRef.current.set('kbt:travel', exp);
+                      } else if (blockedGoal.type === 'BOT_PC_TRADE') {
+                        botSkipTargetsRef.current.set('house:pc', exp);
+                        botSkipTargetsRef.current.set('pc:trade', exp);
+                      } else if (blockedGoal.type === 'BOT_VIDIA_SELL') {
+                        botSkipTargetsRef.current.set('vidia:sell', exp);
+                      }
+                    }
                     pathRef.current = [];
                     moveTargetRef.current = null;
                     pendingGoalRef.current = null;
@@ -5005,7 +5285,10 @@ export default function App() {
                       }
                     } else if (goal.type === 'BOT_PC_TRADE') {
                       const shouldBuy = goal.buySeeds ?? true;
-                      performBotPcTrade(shouldBuy);
+                      const tradeRes = performBotPcTrade(shouldBuy);
+                      if (tradeRes.soldCount === 0 && tradeRes.boughtTotal === 0) {
+                        botSkipTargetsRef.current.set('pc:trade', elapsedRef.current + 12);
+                      }
                       if (botReturnStageAfterSellRef.current) {
                         botDailyStageRef.current = botReturnStageAfterSellRef.current;
                         botReturnStageAfterSellRef.current = null;
@@ -5019,7 +5302,9 @@ export default function App() {
                       } else if (botDailyStageRef.current === 'SELL_FORAGE') {
                         const afterTrade = gameRef.current;
                         botForagePassDoneRef.current = true;
-                        const nextStage = pickResumeBotWorkStage(afterTrade, () => false);
+                        const nextStage = pickResumeBotWorkStage(afterTrade, () => false, {
+                          includeForaging: false,
+                        });
                         if (nextStage === 'FISHING') {
                           botFishAreaDoneRef.current = { AREA_1A: false, AREA_1D: false, FOREST: false };
                           botForestFishTripRef.current = 0;
@@ -5221,7 +5506,9 @@ export default function App() {
                         } else if (botDailyStageRef.current === 'SELL_FORAGE') {
                           const afterVidia = gameRef.current;
                           botForagePassDoneRef.current = true;
-                          const nextStage = pickResumeBotWorkStage(afterVidia, () => false);
+                          const nextStage = pickResumeBotWorkStage(afterVidia, () => false, {
+                            includeForaging: false,
+                          });
                           if (nextStage === 'FISHING') {
                             botFishAreaDoneRef.current = { AREA_1A: false, AREA_1D: false, FOREST: false };
                             botForestFishTripRef.current = 0;
@@ -6471,9 +6758,12 @@ export default function App() {
             worldObjects: cur.worldObjects,
             particles: particlesRef.current,
             tileEffects: tileEffectsRef.current,
-            hoveredTile: cur.scene === 'ARCADE_ARENA' ? null : hoveredTileRef.current,
+            hoveredTile:
+              cur.scene === 'ARCADE_ARENA' || cur.scene === 'PLANTING_RACE'
+                ? null
+                : hoveredTileRef.current,
             moveTarget:
-              cur.scene === 'ARCADE_ARENA'
+              cur.scene === 'ARCADE_ARENA' || cur.scene === 'PLANTING_RACE'
                 ? arcadeMoveTargetRef.current
                 : moveTargetRef.current,
             cameraX: cameraRef.current.x,
@@ -6497,7 +6787,8 @@ export default function App() {
             buildFarmDaysLeft: cur.robot.buildFarmDaysLeft ?? 0,
             soldAssets: cur.soldAssets,
             arcadeArena:
-              cur.scene === 'ARCADE_ARENA' && arcadeMatchSnapshotRef.current
+              (cur.scene === 'ARCADE_ARENA' || cur.scene === 'PLANTING_RACE') &&
+              arcadeMatchSnapshotRef.current
                 ? {
                     snapshot: arcadeMatchSnapshotRef.current,
                     localUid: auth.currentUser?.uid ?? '',
@@ -6575,6 +6866,67 @@ export default function App() {
         );
         arcadeMoveTargetRef.current = { x: clampedX, y: clampedY };
         arcadeAimRef.current = { x: clampedX, y: clampedY };
+        return;
+      }
+
+      if (cur.scene === 'PLANTING_RACE') {
+        const snap = arcadeMatchSnapshotRef.current;
+        const myUid = auth.currentUser?.uid ?? '';
+        const myRacer = snap?.racers?.find((r) => r.uid === myUid) ?? snap?.racers?.[0];
+        const myTeam = myRacer?.team ?? 1;
+        const pad = 0.35;
+        const tappedPlot = PLANTING_RACE_PLOTS_DEF.find(
+          (p) =>
+            p.team === myTeam &&
+            hit.wx >= p.tx - pad &&
+            hit.wx <= p.tx + PLANTING_RACE_PLOT_SIZE + pad &&
+            hit.wy >= p.ty - pad &&
+            hit.wy <= p.ty + PLANTING_RACE_PLOT_SIZE + pad
+        );
+        if (tappedPlot && snap) {
+          const stand = getPlantingRacePlotStandPos(tappedPlot);
+          const halfPlot = PLANTING_RACE_PLOT_SIZE * 0.5;
+          const racerX = myRacer?.x ?? cur.playerX;
+          const racerY = myRacer?.y ?? cur.playerY;
+          const distToCenter = Math.hypot(
+            tappedPlot.tx + halfPlot - racerX,
+            tappedPlot.ty + halfPlot - racerY
+          );
+          const actionKind =
+            plantingRaceSelectedToolRef.current === 'AUTO'
+              ? undefined
+              : plantingRaceSelectedToolRef.current;
+
+          arcadeMoveTargetRef.current = stand;
+          if (distToCenter <= 2.35) {
+            plantingRacePendingPlotRef.current = null;
+            sendArcadeWsMessage({
+              type: 'race:action',
+              matchId: snap.matchId,
+              plotId: tappedPlot.id,
+              actionKind,
+            });
+            soundEngine.playHarvest();
+          } else {
+            plantingRacePendingPlotRef.current = {
+              plotId: tappedPlot.id,
+              actionKind,
+              destX: stand.x,
+              destY: stand.y,
+            };
+          }
+          return;
+        }
+        plantingRacePendingPlotRef.current = null;
+        const clampedX = Math.max(
+          PLANTING_RACE_BOUNDS.minX,
+          Math.min(PLANTING_RACE_BOUNDS.maxX, hit.wx)
+        );
+        const clampedY = Math.max(
+          PLANTING_RACE_BOUNDS.minY,
+          Math.min(PLANTING_RACE_BOUNDS.maxY, hit.wy)
+        );
+        arcadeMoveTargetRef.current = { x: clampedX, y: clampedY };
         return;
       }
 
@@ -7461,6 +7813,21 @@ export default function App() {
           );
           arcadeMoveTargetRef.current = { x: clampedX, y: clampedY };
           arcadeAimRef.current = { x: clampedX, y: clampedY };
+        }
+        return;
+      }
+      if (gameRef.current.scene === 'PLANTING_RACE') {
+        if (pointerDownRef.current && phaseRef.current === 'PLAYING') {
+          plantingRacePendingPlotRef.current = null;
+          const clampedX = Math.max(
+            PLANTING_RACE_BOUNDS.minX,
+            Math.min(PLANTING_RACE_BOUNDS.maxX, hit.wx)
+          );
+          const clampedY = Math.max(
+            PLANTING_RACE_BOUNDS.minY,
+            Math.min(PLANTING_RACE_BOUNDS.maxY, hit.wy)
+          );
+          arcadeMoveTargetRef.current = { x: clampedX, y: clampedY };
         }
         return;
       }
@@ -8667,9 +9034,19 @@ export default function App() {
           } else if (parsed.type === 'match:found') {
             const snap = parsed.payload.snapshot;
             const myUid = auth.currentUser?.uid ?? '';
+            const isPlantingRace = snap.gameMode === 'PLANTING_RACE';
+            const targetScene: SceneId = isPlantingRace ? 'PLANTING_RACE' : 'ARCADE_ARENA';
             const myFighter =
               snap.fighters.find((f) => f.uid === myUid) ?? snap.fighters[0];
-            if (gameRef.current.scene !== 'ARCADE_ARENA') {
+            const myRacer =
+              snap.racers?.find((r) => r.uid === myUid) ?? snap.racers?.[0];
+            const spawnX = isPlantingRace ? (myRacer?.x ?? 13.5) : myFighter.x;
+            const spawnY = isPlantingRace ? (myRacer?.y ?? 26.5) : myFighter.y;
+
+            if (
+              gameRef.current.scene !== 'ARCADE_ARENA' &&
+              gameRef.current.scene !== 'PLANTING_RACE'
+            ) {
               arcadePreReturnPosRef.current = {
                 x: gameRef.current.playerX,
                 y: gameRef.current.playerY,
@@ -8678,7 +9055,12 @@ export default function App() {
             arcadeLastProjIdsRef.current = new Set();
             arcadeLastSlashIdsRef.current = new Set();
             arcadeMoveTargetRef.current = null;
+            plantingRacePendingPlotRef.current = null;
+            plantingRaceLastMoveZeroRef.current = true;
             keysRef.current.clear();
+            if (isPlantingRace) {
+              setPlantingRaceSelectedTool('AUTO');
+            }
             arcadeMatchSnapshotRef.current = snap;
             setArcadeMatchSnapshot(snap);
             setArcadeResult(null);
@@ -8687,25 +9069,27 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            pendingSceneRef.current = 'ARCADE_ARENA';
+            pendingSceneRef.current = targetScene;
             forceGameRefSyncRef.current = true;
             const entered: SaveData = {
               ...gameRef.current,
-              scene: 'ARCADE_ARENA',
-              playerX: myFighter.x,
-              playerY: myFighter.y,
+              scene: targetScene,
+              playerX: spawnX,
+              playerY: spawnY,
             };
             gameRef.current = entered;
             setGame(entered);
             cameraRef.current = {
-              x: myFighter.x * TILE_SIZE,
-              y: myFighter.y * TILE_SIZE,
+              x: spawnX * TILE_SIZE,
+              y: spawnY * TILE_SIZE,
             };
             phaseRef.current = 'PLAYING';
             setPhase('PLAYING');
             soundEngine.playHarvest();
             showToast(
-              `Lawan ditemukan! Taruhan ${parsed.payload.stakeTier.toLocaleString('id-ID')} EG.`
+              isPlantingRace
+                ? `Lomba Menanam Area 1D dimulai! Taruhan ${parsed.payload.stakeTier.toLocaleString('id-ID')} EG.`
+                : `Lawan ditemukan! Taruhan ${parsed.payload.stakeTier.toLocaleString('id-ID')} EG.`
             );
           } else if (parsed.type === 'match:snapshot') {
             const snap = parsed.payload;
@@ -8734,6 +9118,9 @@ export default function App() {
             const result = parsed.payload;
             arcadeMatchSnapshotRef.current = null;
             arcadeMoveTargetRef.current = null;
+            plantingRacePendingPlotRef.current = null;
+            plantingRaceLastMoveZeroRef.current = true;
+            setAutoPlay(false);
             setArcadeMatchSnapshot(null);
             setArcadeLobbyStatus((prev) =>
               prev ? { ...prev, queued: false, queuedTier: null } : prev
@@ -8864,8 +9251,15 @@ export default function App() {
       stakeTier: arcadeSelectedStake,
       partnerId: arcadeSelectedPartner,
       inventory: cur.inventory || [],
+      gameMode: arcadeSelectedGameMode,
     });
-  }, [arcadeSelectedPartner, arcadeSelectedStake, sendArcadeWsMessage, user]);
+  }, [
+    arcadeSelectedGameMode,
+    arcadeSelectedPartner,
+    arcadeSelectedStake,
+    sendArcadeWsMessage,
+    user,
+  ]);
 
   const handleArcadeCancelQueue = useCallback(() => {
     sendArcadeWsMessage({ type: 'lobby:leave' });
@@ -9090,8 +9484,78 @@ export default function App() {
         />
       )}
 
+      {/* Planting Race Arena HUD (Mode 1: Lomba Menanam Area 1D) */}
+      {phase === 'PLAYING' && game.scene === 'PLANTING_RACE' && arcadeMatchSnapshot && (
+        <PlantingRaceHud
+          snapshot={arcadeMatchSnapshot}
+          localUid={auth.currentUser?.uid ?? user?.uid ?? ''}
+          selectedTool={plantingRaceSelectedTool}
+          onSelectTool={(tool) => {
+            plantingRaceSelectedToolRef.current = tool;
+            setPlantingRaceSelectedTool(tool);
+          }}
+          onTriggerNearestAction={() => {
+            const snap = arcadeMatchSnapshotRef.current;
+            const myUid = auth.currentUser?.uid ?? user?.uid ?? '';
+            if (!snap || !snap.racePlots) return;
+            const myRacer =
+              snap.racers?.find((r) => r.uid === myUid) ?? snap.racers?.[0];
+            const myTeam = myRacer?.team ?? 1;
+            const px = myRacer?.x ?? gameRef.current.playerX;
+            const py = myRacer?.y ?? gameRef.current.playerY;
+            const selected = plantingRaceSelectedToolRef.current;
+            const best = pickBestPlantingRacePlot(
+              snap.racePlots,
+              myTeam,
+              px,
+              py,
+              selected
+            );
+            if (!best) return;
+            const actionKind = selected === 'AUTO' ? undefined : selected;
+            arcadeMoveTargetRef.current = { x: best.standX, y: best.standY };
+            if (best.dist <= 2.35) {
+              plantingRacePendingPlotRef.current = null;
+              sendArcadeWsMessage({
+                type: 'race:action',
+                matchId: snap.matchId,
+                plotId: best.plot.id,
+                actionKind,
+              });
+              soundEngine.playHarvest();
+            } else {
+              plantingRacePendingPlotRef.current = {
+                plotId: best.plot.id,
+                actionKind,
+                destX: best.standX,
+                destY: best.standY,
+              };
+            }
+          }}
+          onForfeit={handleArcadeForfeit}
+          zoom={zoom}
+          onChangeZoom={(nextZoom) => {
+            const matched = ZOOM_PRESETS.find((z) => Math.abs(z - nextZoom) < 0.01) ?? 1;
+            setZoom(matched);
+          }}
+          autoPlay={autoPlay}
+          onToggleAutoPlay={() => {
+            setAutoPlay((prev) => {
+              const next = !prev;
+              if (next) {
+                plantingRacePendingPlotRef.current = null;
+              }
+              showToast(next ? 'Play Otomatis Lomba Menanam AKTIF' : 'Play Otomatis dimatikan.');
+              return next;
+            });
+          }}
+        />
+      )}
+
       {/* Active Gameplay HUD */}
-      {phase === 'PLAYING' && game.scene !== 'ARCADE_ARENA' && (
+      {phase === 'PLAYING' &&
+        game.scene !== 'ARCADE_ARENA' &&
+        game.scene !== 'PLANTING_RACE' && (
         <HUD
           playerName={game.playerName}
           farmName={game.farmName}
@@ -9560,6 +10024,8 @@ export default function App() {
           level={playerLevel}
           gold={game.gold}
           expandedFarmBuilt={Boolean(game.robot.expandedFarmBuilt)}
+          selectedGameMode={arcadeSelectedGameMode}
+          onSelectGameMode={setArcadeSelectedGameMode}
           selectedStake={arcadeSelectedStake}
           onSelectStake={setArcadeSelectedStake}
           selectedPartner={arcadeSelectedPartner}

@@ -7,6 +7,12 @@ import {
 } from '../data/cropsAndItems';
 import { KBT_TRAVEL_COST } from '../data/kbtStations';
 import { getNormalizedSoldAssets, SCENE_MAPS } from '../engine/maps';
+import {
+  PLANTING_RACE_BOUNDS,
+  PLANTING_RACE_PLOT_SIZE,
+  RacePlotActionType,
+  RacePlotSnapshot,
+} from '../types/arcade';
 import type { InventorySlot, SaveData, SceneId, WorldObject } from '../types/game';
 
 export type BotDailyStage =
@@ -224,50 +230,148 @@ export function getBotReturnHomeCutoffMinutes(cur: SaveData): number {
   return cur.gold < KBT_TRAVEL_COST && cur.scene !== 'HOUSE' && cur.scene !== 'FARM' ? 1290 : 1320;
 }
 
+export interface ResumeWorkOptions {
+  includeForaging?: boolean;
+  fruitCapReached?: boolean;
+  itemCapReached?: boolean;
+  kalabasCapReached?: boolean;
+}
+
 export function pickResumeBotWorkStage(
   cur: SaveData,
-  isSkipped: (key: string) => boolean
+  isSkipped: (key: string) => boolean,
+  opts: ResumeWorkOptions = {}
 ): BotDailyStage {
   if (cur.timeMinutes >= Math.min(1260, getBotReturnHomeCutoffMinutes(cur) - 30)) {
     return 'DONE_TODAY';
   }
   if (!shouldBotSkipFarming(cur) && hasBotFarmWork(cur, isSkipped)) return 'FARMING';
 
-  const hasFruitsLeft = BOT_FRUIT_SCENES.some((sc) =>
-    cur.worldObjects.some(
-      (o) =>
-        o.scene === sc &&
-        !isSkipped(`obj:${o.id}`) &&
-        isBotFruitTreeObject(o) &&
-        canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
-    )
-  );
-  if (hasFruitsLeft) return 'FORAGE_FRUITS';
+  if (opts.includeForaging !== false) {
+    if (!opts.fruitCapReached) {
+      const hasFruitsLeft = BOT_FRUIT_SCENES.some((sc) =>
+        cur.worldObjects.some(
+          (o) =>
+            o.scene === sc &&
+            !isSkipped(`obj:${o.id}`) &&
+            isBotFruitTreeObject(o) &&
+            canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
+        )
+      );
+      if (hasFruitsLeft) return 'FORAGE_FRUITS';
+    }
 
-  const hasItemsLeft = BOT_ITEM_FORAGE_SCENES.some((sc) =>
-    cur.worldObjects.some(
-      (o) =>
-        o.scene === sc &&
-        !isSkipped(`obj:${o.id}`) &&
-        isBotOtherItemForageObject(o) &&
-        canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
-    )
-  );
-  if (hasItemsLeft) return 'FORAGE_ITEMS';
+    if (!opts.itemCapReached) {
+      const hasItemsLeft = BOT_ITEM_FORAGE_SCENES.some((sc) =>
+        cur.worldObjects.some(
+          (o) =>
+            o.scene === sc &&
+            !isSkipped(`obj:${o.id}`) &&
+            isBotOtherItemForageObject(o) &&
+            canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
+        )
+      );
+      if (hasItemsLeft) return 'FORAGE_ITEMS';
+    }
 
-  const hasKalabasLeft = BOT_KALABAS_SCENES.some((sc) =>
-    cur.worldObjects.some(
-      (o) =>
-        o.scene === sc &&
-        !isSkipped(`obj:${o.id}`) &&
-        isBotKalabasObject(o) &&
-        canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
-    )
-  );
-  if (hasKalabasLeft) return 'FORAGE_KALABAS';
+    if (!opts.kalabasCapReached) {
+      const hasKalabasLeft = BOT_KALABAS_SCENES.some((sc) =>
+        cur.worldObjects.some(
+          (o) =>
+            o.scene === sc &&
+            !isSkipped(`obj:${o.id}`) &&
+            isBotKalabasObject(o) &&
+            canBotCarryWorldObject(cur.inventory, cur.bagLevel, o)
+        )
+      );
+      if (hasKalabasLeft) return 'FORAGE_KALABAS';
+    }
+  }
 
-  if (cur.stats.health > 30) {
+  if (
+    cur.stats.health > 32 &&
+    cur.timeMinutes < Math.min(1250, getBotReturnHomeCutoffMinutes(cur) - 35)
+  ) {
     return 'FISHING';
   }
   return 'DONE_TODAY';
+}
+
+export function isRacePlotEligibleForTool(
+  plot: RacePlotSnapshot,
+  selected: 'AUTO' | RacePlotActionType
+): boolean {
+  if (selected === 'AUTO') {
+    return plot.stage !== 'GROWING' || !plot.fertilized || !plot.watered;
+  }
+  if (selected === 'HARVEST') return plot.stage === 'READY';
+  if (selected === 'TILL') return plot.stage === 'EMPTY';
+  if (selected === 'PLANT') return plot.stage === 'TILLED';
+  if (selected === 'WATER') {
+    return plot.stage === 'PLANTED' || (plot.stage === 'GROWING' && !plot.watered);
+  }
+  if (selected === 'FERTILIZE') {
+    return (plot.stage === 'GROWING' || plot.stage === 'PLANTED') && !plot.fertilized;
+  }
+  return false;
+}
+
+export function getPlantingRacePlotStandPos(plot: { tx: number; ty: number }): {
+  x: number;
+  y: number;
+} {
+  const half = PLANTING_RACE_PLOT_SIZE * 0.5;
+  const x = Math.max(
+    PLANTING_RACE_BOUNDS.minX,
+    Math.min(PLANTING_RACE_BOUNDS.maxX, plot.tx + half)
+  );
+  const y = Math.max(
+    PLANTING_RACE_BOUNDS.minY,
+    Math.min(PLANTING_RACE_BOUNDS.maxY, plot.ty + PLANTING_RACE_PLOT_SIZE + 0.1)
+  );
+  return { x, y };
+}
+
+export function pickBestPlantingRacePlot(
+  plots: ReadonlyArray<RacePlotSnapshot>,
+  myTeam: 1 | 2,
+  px: number,
+  py: number,
+  selected: 'AUTO' | RacePlotActionType = 'AUTO'
+): { plot: RacePlotSnapshot; dist: number; standX: number; standY: number } | null {
+  const teamPlots = plots.filter((p) => p.team === myTeam);
+  if (teamPlots.length === 0) return null;
+
+  const eligible = teamPlots.filter((p) => isRacePlotEligibleForTool(p, selected));
+  const pool = eligible.length > 0 ? eligible : teamPlots;
+  const half = PLANTING_RACE_PLOT_SIZE * 0.5;
+
+  let best: RacePlotSnapshot | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  for (const p of pool) {
+    const cx = p.tx + half;
+    const cy = p.ty + half;
+    const dist = Math.hypot(cx - px, cy - py);
+    let priorityBias = 0;
+    if (selected === 'AUTO') {
+      if (p.stage === 'READY') priorityBias = -8.5;
+      else if (p.stage === 'PLANTED' && !p.watered) priorityBias = -4.2;
+      else if (p.stage === 'TILLED') priorityBias = -2.8;
+      else if (p.stage === 'EMPTY') priorityBias = -1.4;
+      else if (p.stage === 'GROWING' && !p.watered) priorityBias = -1.1;
+      else if (p.stage === 'GROWING' && !p.fertilized) priorityBias = 0.5;
+    }
+    const score = dist + priorityBias;
+    if (score < bestScore) {
+      bestScore = score;
+      best = p;
+      bestDist = dist;
+    }
+  }
+
+  if (!best) return null;
+  const stand = getPlantingRacePlotStandPos(best);
+  return { plot: best, dist: bestDist, standX: stand.x, standY: stand.y };
 }

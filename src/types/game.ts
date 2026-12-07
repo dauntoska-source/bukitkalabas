@@ -2,7 +2,7 @@ export type Season = 'MARENG' | 'KEMARAU' | 'LABUH' | 'PENGHUJAN';
 
 export type WeatherType = 'CERAH' | 'BERAWAN' | 'GERIMIS' | 'HUJAN_DERAS';
 
-export type SceneId = 'FARM' | 'HOUSE' | 'FOREST' | 'AREA_1A' | 'AREA_1D' | 'AREA_3A' | 'AREA_3B' | 'AREA_3A_WEST' | 'ORCHARD' | 'LAB' | 'PEAK' | 'CLIFF' | 'ARCADE_ARENA';
+export type SceneId = 'FARM' | 'HOUSE' | 'FOREST' | 'AREA_1A' | 'AREA_1D' | 'AREA_3A' | 'AREA_3B' | 'AREA_3A_WEST' | 'ORCHARD' | 'LAB' | 'PEAK' | 'CLIFF' | 'ARCADE_ARENA' | 'PLANTING_RACE';
 
 export type GamePhase =
   | 'DEV_SPLASH'

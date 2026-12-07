@@ -6,11 +6,15 @@ import {
   ARCADE_PARTNERS,
   ARCADE_STAKE_TIERS,
   ARCADE_WEAPONS,
+  PLANTING_RACE_BOUNDS,
+  PLANTING_RACE_PLOT_SIZE,
+  PLANTING_RACE_PLOTS_DEF,
 } from '../src/types/arcade.ts';
 import type {
   ArcadeClientMessage,
   ArcadeFloatingText,
   ArcadeFighterSnapshot,
+  ArcadeGameMode,
   ArcadeLobbyStatusPayload,
   ArcadeMatchFinishedPayload,
   ArcadeMatchSnapshot,
@@ -21,6 +25,10 @@ import type {
   ArcadeSlashSnapshot,
   ArcadeStakeTier,
   ArcadeWeaponId,
+  RacePlotActionType,
+  RacePlotSnapshot,
+  RacePlotStage,
+  RaceRacerSnapshot,
 } from '../src/types/arcade.ts';
 
 interface QueuedClient {
@@ -36,7 +44,9 @@ interface QueuedClient {
   stakeTier: ArcadeStakeTier;
   partnerId: ArcadePartnerId;
   inventory: Array<{ itemId: string; quantity: number }>;
+  gameMode: ArcadeGameMode;
   joinedAt: number;
+  matchTimer?: ReturnType<typeof setTimeout>;
 }
 
 interface InternalInputState {
@@ -74,6 +84,7 @@ interface InternalProjectile extends ArcadeProjectileSnapshot {
 interface ActiveRoom {
   matchId: string;
   stakeTier: ArcadeStakeTier;
+  gameMode: ArcadeGameMode;
   status: 'COUNTDOWN' | 'FIGHTING' | 'FINISHED';
   countdownTimer: number;
   timeRemainingMs: number;
@@ -84,6 +95,14 @@ interface ActiveRoom {
   projectiles: InternalProjectile[];
   slashes: ArcadeSlashSnapshot[];
   floatingTexts: ArcadeFloatingText[];
+  racePlots?: RacePlotSnapshot[];
+  racers?: [RaceRacerSnapshot, RaceRacerSnapshot];
+  raceInputs?: [{ dx: number; dy: number }, { dx: number; dy: number }];
+  raceBotTargetPlotId?: number | null;
+  racePartnerTargets?: [number | null, number | null];
+  racePartnerCooldowns?: [number, number];
+  botNextActionTime?: number;
+  partnerHelperTime?: number;
   intervalId: ReturnType<typeof setInterval>;
 }
 
@@ -91,6 +110,21 @@ const WEAPON_BY_ID = new Map(ARCADE_WEAPONS.map((w) => [w.id, w]));
 const TICK_MS = 50; // 20 Hz server simulation
 const TICK_DT = TICK_MS / 1000;
 const ROUND_DURATION_MS = 90_000;
+const RACE_DURATION_MS = 90_000;
+
+function createRacePlots(): RacePlotSnapshot[] {
+  return PLANTING_RACE_PLOTS_DEF.map((p, idx) => ({
+    id: p.id,
+    team: p.team,
+    tx: p.tx,
+    ty: p.ty,
+    stage: (idx % 4 === 0 ? 'TILLED' : 'EMPTY') as RacePlotStage,
+    cropId: 'jagung_manis',
+    growProgress: 0,
+    watered: false,
+    fertilized: false,
+  }));
+}
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -157,6 +191,7 @@ export class ArcadeBattleHub {
     if (uid) {
       const queued = this.queue.get(uid);
       if (queued && queued.ws === ws) {
+        if (queued.matchTimer) clearTimeout(queued.matchTimer);
         this.queue.delete(uid);
       }
       const roomId = this.uidToRoomId.get(uid);
@@ -189,6 +224,8 @@ export class ArcadeBattleHub {
       case 'lobby:leave': {
         const uid = this.socketToUid.get(ws);
         if (uid) {
+          const queued = this.queue.get(uid);
+          if (queued?.matchTimer) clearTimeout(queued.matchTimer);
           this.queue.delete(uid);
         }
         this.broadcastLobbyStatus();
@@ -292,6 +329,40 @@ export class ArcadeBattleHub {
         }
         break;
       }
+      case 'race:action': {
+        const uid = this.socketToUid.get(ws);
+        if (!uid) return;
+        const room = this.rooms.get(msg.matchId);
+        if (!room || room.status !== 'FIGHTING' || !room.racePlots || !room.racers) return;
+        const racerIdx = room.racers.findIndex((r) => r.uid === uid);
+        if (racerIdx < 0) return;
+        const racer = room.racers[racerIdx];
+        const targetPlot = room.racePlots.find((p) => p.id === msg.plotId);
+        if (!targetPlot || targetPlot.team !== racer.team) return;
+
+        this.performRacePlotAction(room, racer, targetPlot, msg.actionKind);
+        break;
+      }
+      case 'race:move': {
+        const uid = this.socketToUid.get(ws);
+        if (!uid) return;
+        const room = this.rooms.get(msg.matchId);
+        if (!room || !room.racers || !room.raceInputs) return;
+        const racerIdx = room.racers.findIndex((r) => r.uid === uid);
+        if (racerIdx < 0) return;
+        const len = Math.hypot(msg.dx, msg.dy);
+        if (len > 0.05) {
+          const norm = len > 1 ? 1 / len : 1;
+          room.raceInputs[racerIdx] = {
+            dx: msg.dx * norm,
+            dy: msg.dy * norm,
+          };
+        } else {
+          room.raceInputs[racerIdx] = { dx: 0, dy: 0 };
+          room.racers[racerIdx].isMoving = false;
+        }
+        break;
+      }
     }
   }
 
@@ -327,6 +398,7 @@ export class ArcadeBattleHub {
     }
 
     this.socketToUid.set(ws, uid);
+    const gameMode: ArcadeGameMode = msg.gameMode === 'PLANTING_RACE' ? 'PLANTING_RACE' : 'BATTLE_2V2';
     const entrant: QueuedClient = {
       ws,
       uid,
@@ -339,6 +411,7 @@ export class ArcadeBattleHub {
       gold: Math.max(0, Math.floor(msg.gold)),
       stakeTier: msg.stakeTier,
       partnerId: msg.partnerId,
+      gameMode,
       inventory: Array.isArray(msg.inventory)
         ? msg.inventory.map((s) => ({
             itemId: String(s.itemId || ''),
@@ -348,16 +421,21 @@ export class ArcadeBattleHub {
       joinedAt: Date.now(),
     };
 
-    // Look for an opponent in queue with the exact same agreed stake tier
+    // Look for an opponent in queue with the exact same agreed stake tier & game mode
     let matchedOpponent: QueuedClient | null = null;
     for (const candidate of this.queue.values()) {
-      if (candidate.uid !== uid && candidate.stakeTier === entrant.stakeTier) {
+      if (
+        candidate.uid !== uid &&
+        candidate.stakeTier === entrant.stakeTier &&
+        candidate.gameMode === entrant.gameMode
+      ) {
         matchedOpponent = candidate;
         break;
       }
     }
 
     if (matchedOpponent) {
+      if (matchedOpponent.matchTimer) clearTimeout(matchedOpponent.matchTimer);
       this.queue.delete(matchedOpponent.uid);
       this.queue.delete(entrant.uid);
       this.startRoom(matchedOpponent, entrant);
@@ -365,13 +443,53 @@ export class ArcadeBattleHub {
       return;
     }
 
+    // Auto-match against a competitive village rival after 3.8s if no human opponent joins
+    entrant.matchTimer = setTimeout(() => {
+      const q = this.queue.get(entrant.uid);
+      if (q && q === entrant) {
+        this.queue.delete(entrant.uid);
+        const botRival = this.createBotRival(entrant.stakeTier, entrant.gameMode);
+        this.startRoom(entrant, botRival);
+        this.broadcastLobbyStatus();
+      }
+    }, 3800);
+
     this.queue.set(uid, entrant);
     this.broadcastLobbyStatus();
+  }
+
+  private createBotRival(stakeTier: ArcadeStakeTier, gameMode: ArcadeGameMode): QueuedClient {
+    const isRace = gameMode === 'PLANTING_RACE';
+    const rivals: Array<{ name: string; partner: ArcadePartnerId }> = [
+      { name: 'Pak Seno (Peternak Desa)', partner: 'seno' },
+      { name: 'Vidia (Ahli Panen Desa)', partner: 'vidia' },
+      { name: 'Wahyu (Penjaga Tambak)', partner: 'wahyu' },
+      { name: 'Teteh Tina (Petani Cabai)', partner: 'teteh_tina' },
+      { name: 'Robot Mandor (Otomatis TMD)', partner: 'robot_tanah' },
+    ];
+    const pick = rivals[Math.floor(Math.random() * rivals.length)];
+    return {
+      ws: null as unknown as WebSocket,
+      uid: `bot_${randomUUID().slice(0, 8)}`,
+      displayName: pick.name,
+      playerName: pick.name.split(' ')[0],
+      farmName: isRace ? 'Kebun Percontohan TMD' : 'Arena Petarung Desa',
+      photoURL: '',
+      level: 3,
+      speedStat: 110,
+      gold: stakeTier * 5,
+      stakeTier,
+      partnerId: pick.partner,
+      inventory: [{ itemId: 'roti_tawar', quantity: 2 }],
+      gameMode,
+      joinedAt: Date.now(),
+    };
   }
 
   private startRoom(p1: QueuedClient, p2: QueuedClient): void {
     const matchId = `arc_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
     const stakeTier = p1.stakeTier;
+    const gameMode: ArcadeGameMode = p1.gameMode || 'BATTLE_2V2';
 
     const createFighter = (q: QueuedClient, team: 1 | 2): InternalFighter => {
       const maxHp = 120 + (q.level - 1) * 15;
@@ -420,13 +538,14 @@ export class ArcadeBattleHub {
 
     const createPartner = (q: QueuedClient, team: 1 | 2): InternalPartner => {
       const spec = ARCADE_PARTNERS[q.partnerId];
+      const isRace = gameMode === 'PLANTING_RACE';
       return {
         ownerUid: q.uid,
         team,
         partnerId: q.partnerId,
         name: spec.name,
-        x: team === 1 ? 6.6 : 35.4,
-        y: team === 1 ? 18.0 : 24.0,
+        x: isRace ? (team === 1 ? 11.5 : 39.5) : team === 1 ? 6.6 : 35.4,
+        y: isRace ? 24.5 : team === 1 ? 18.0 : 24.0,
         vx: 0,
         vy: 0,
         facingDir: team === 1 ? 'RIGHT' : 'LEFT',
@@ -444,22 +563,72 @@ export class ArcadeBattleHub {
       };
     };
 
+    const sockets = new Map<string, WebSocket>();
+    if (p1.ws) sockets.set(p1.uid, p1.ws);
+    if (p2.ws) sockets.set(p2.uid, p2.ws);
+
     const room: ActiveRoom = {
       matchId,
       stakeTier,
+      gameMode,
       status: 'COUNTDOWN',
       countdownTimer: 3.0,
-      timeRemainingMs: ROUND_DURATION_MS,
+      timeRemainingMs: gameMode === 'PLANTING_RACE' ? RACE_DURATION_MS : ROUND_DURATION_MS,
       elapsed: 0,
-      sockets: new Map([
-        [p1.uid, p1.ws],
-        [p2.uid, p2.ws],
-      ]),
+      sockets,
       fighters: [createFighter(p1, 1), createFighter(p2, 2)],
       partners: [createPartner(p1, 1), createPartner(p2, 2)],
       projectiles: [],
       slashes: [],
       floatingTexts: [],
+      racePlots: gameMode === 'PLANTING_RACE' ? createRacePlots() : undefined,
+      racers:
+        gameMode === 'PLANTING_RACE'
+          ? [
+              {
+                uid: p1.uid,
+                team: 1,
+                displayName: p1.displayName,
+                playerName: p1.playerName,
+                farmName: p1.farmName,
+                x: 13.5,
+                y: 26.5,
+                facingDir: 'RIGHT',
+                isMoving: false,
+                walkCycle: 0,
+                score: 0,
+                harvestCount: 0,
+                currentAction: null,
+                actionTimer: 0,
+              },
+              {
+                uid: p2.uid,
+                team: 2,
+                displayName: p2.displayName,
+                playerName: p2.playerName,
+                farmName: p2.farmName,
+                x: 37.5,
+                y: 26.5,
+                facingDir: 'LEFT',
+                isMoving: false,
+                walkCycle: 0,
+                score: 0,
+                harvestCount: 0,
+                currentAction: null,
+                actionTimer: 0,
+              },
+            ]
+          : undefined,
+      raceInputs:
+        gameMode === 'PLANTING_RACE'
+          ? [
+              { dx: 0, dy: 0 },
+              { dx: 0, dy: 0 },
+            ]
+          : undefined,
+      raceBotTargetPlotId: null,
+      racePartnerTargets: [null, null],
+      racePartnerCooldowns: [1.0, 1.0],
       intervalId: setInterval(() => this.tickRoom(room), TICK_MS),
     };
 
@@ -470,7 +639,404 @@ export class ArcadeBattleHub {
     const snapshot = this.serializeRoom(room);
     this.sendToRoom(room, {
       type: 'match:found',
-      payload: { matchId, stakeTier, snapshot },
+      payload: { matchId, stakeTier, gameMode, snapshot },
+    });
+  }
+
+  private performRacePlotAction(
+    room: ActiveRoom,
+    racer: RaceRacerSnapshot,
+    plot: RacePlotSnapshot,
+    actionKind?: RacePlotActionType
+  ): void {
+    const plotHalf = PLANTING_RACE_PLOT_SIZE * 0.5;
+    const dxToPlot = plot.tx + plotHalf - racer.x;
+    const dyToPlot = plot.ty + plotHalf - racer.y;
+    racer.facingDir = dirFromVec(dxToPlot, dyToPlot, racer.facingDir);
+
+    let effectiveAction = actionKind;
+    if (!effectiveAction) {
+      if (plot.stage === 'READY') effectiveAction = 'HARVEST';
+      else if (plot.stage === 'EMPTY') effectiveAction = 'TILL';
+      else if (plot.stage === 'TILLED') effectiveAction = 'PLANT';
+      else if (plot.stage === 'PLANTED' && !plot.watered) effectiveAction = 'WATER';
+      else if (plot.stage === 'GROWING' && !plot.fertilized) effectiveAction = 'FERTILIZE';
+      else if (plot.stage === 'GROWING') effectiveAction = 'WATER';
+      else effectiveAction = 'TILL';
+    }
+
+    if (effectiveAction === 'TILL' && plot.stage === 'EMPTY') {
+      plot.stage = 'TILLED';
+      racer.score += 10;
+      racer.currentAction = 'TILL';
+      racer.actionTimer = 0.32;
+      room.floatingTexts.push({
+        id: `ft_${randomUUID().slice(0, 8)}`,
+        text: '+10 Cangkul',
+        x: plot.tx + plotHalf,
+        y: plot.ty - 0.5,
+        color: '#FBBF24',
+        life: 0.9,
+        maxLife: 0.9,
+      });
+    } else if (effectiveAction === 'PLANT' && plot.stage === 'TILLED') {
+      plot.stage = 'PLANTED';
+      plot.cropId = 'jagung_manis';
+      plot.growProgress = 0.12;
+      racer.score += 15;
+      racer.currentAction = 'PLANT';
+      racer.actionTimer = 0.32;
+      room.floatingTexts.push({
+        id: `ft_${randomUUID().slice(0, 8)}`,
+        text: '+15 Tanam',
+        x: plot.tx + plotHalf,
+        y: plot.ty - 0.5,
+        color: '#A3E635',
+        life: 0.9,
+        maxLife: 0.9,
+      });
+    } else if (
+      effectiveAction === 'WATER' &&
+      (plot.stage === 'PLANTED' || plot.stage === 'GROWING' || plot.stage === 'TILLED')
+    ) {
+      plot.watered = true;
+      if (plot.stage === 'PLANTED') {
+        plot.stage = 'GROWING';
+        plot.growProgress = Math.max(0.28, plot.growProgress);
+      }
+      racer.score += 20;
+      racer.currentAction = 'WATER';
+      racer.actionTimer = 0.32;
+      room.floatingTexts.push({
+        id: `ft_${randomUUID().slice(0, 8)}`,
+        text: '+20 Siram Air',
+        x: plot.tx + plotHalf,
+        y: plot.ty - 0.5,
+        color: '#38BDF8',
+        life: 0.9,
+        maxLife: 0.9,
+      });
+    } else if (
+      effectiveAction === 'FERTILIZE' &&
+      (plot.stage === 'GROWING' || plot.stage === 'PLANTED')
+    ) {
+      plot.fertilized = true;
+      plot.growProgress = Math.min(1.0, plot.growProgress + 0.55);
+      if (plot.growProgress >= 1.0) {
+        plot.stage = 'READY';
+      }
+      racer.score += 25;
+      racer.currentAction = 'FERTILIZE';
+      racer.actionTimer = 0.32;
+      room.floatingTexts.push({
+        id: `ft_${randomUUID().slice(0, 8)}`,
+        text: '+25 Pupuk Kilat',
+        x: plot.tx + plotHalf,
+        y: plot.ty - 0.5,
+        color: '#F59E0B',
+        life: 0.9,
+        maxLife: 0.9,
+      });
+    } else if (effectiveAction === 'HARVEST' && plot.stage === 'READY') {
+      plot.stage = 'EMPTY';
+      plot.cropId = 'jagung_manis';
+      plot.growProgress = 0;
+      plot.watered = false;
+      plot.fertilized = false;
+      racer.score += 50;
+      racer.harvestCount += 1;
+      racer.currentAction = 'HARVEST';
+      racer.actionTimer = 0.38;
+      room.floatingTexts.push({
+        id: `ft_${randomUUID().slice(0, 8)}`,
+        text: '+50 Panen!',
+        x: plot.tx + plotHalf,
+        y: plot.ty - 0.7,
+        color: '#22C55E',
+        life: 1.1,
+        maxLife: 1.1,
+      });
+    }
+  }
+
+  private tickPlantingRace(room: ActiveRoom): void {
+    if (room.status === 'FINISHED') return;
+    room.elapsed += TICK_DT;
+    room.timeRemainingMs = Math.max(0, room.timeRemainingMs - TICK_MS);
+
+    // 1. Decay floating texts
+    room.floatingTexts = room.floatingTexts
+      .map((ft) => ({ ...ft, life: ft.life - TICK_DT, y: ft.y - TICK_DT * 0.8 }))
+      .filter((ft) => ft.life > 0);
+
+    if (!room.racers || !room.racePlots) return;
+
+    const plotHalf = PLANTING_RACE_PLOT_SIZE * 0.5;
+
+    // 2. Smooth 20Hz Racer Movement + Action Animation Decay
+    const raceSpeed = 8.8;
+    for (let i = 0; i < room.racers.length; i++) {
+      const racer = room.racers[i];
+      if (racer.actionTimer > 0) {
+        racer.actionTimer = Math.max(0, racer.actionTimer - TICK_DT);
+        if (racer.actionTimer === 0) {
+          racer.currentAction = null;
+        }
+      }
+      if (room.sockets.has(racer.uid) && room.raceInputs) {
+        const inp = room.raceInputs[i];
+        const mag = Math.hypot(inp.dx, inp.dy);
+        if (mag > 0.05) {
+          const step = raceSpeed * TICK_DT;
+          const vx = (inp.dx / Math.max(1, mag)) * step;
+          const vy = (inp.dy / Math.max(1, mag)) * step;
+          racer.x = clamp(racer.x + vx, PLANTING_RACE_BOUNDS.minX, PLANTING_RACE_BOUNDS.maxX);
+          racer.y = clamp(racer.y + vy, PLANTING_RACE_BOUNDS.minY, PLANTING_RACE_BOUNDS.maxY);
+          racer.isMoving = true;
+          racer.walkCycle += TICK_DT * 8.5;
+          racer.facingDir = dirFromVec(inp.dx, inp.dy, racer.facingDir);
+        } else {
+          racer.isMoving = false;
+        }
+      }
+    }
+
+    // 3. Crop growth simulation on plots
+    for (const plot of room.racePlots) {
+      if (plot.stage === 'GROWING') {
+        const growRate = plot.fertilized ? 0.38 : 0.2;
+        plot.growProgress = Math.min(1.0, plot.growProgress + TICK_DT * growRate);
+        if (plot.growProgress >= 1.0) {
+          plot.stage = 'READY';
+          room.floatingTexts.push({
+            id: `ft_${randomUUID().slice(0, 8)}`,
+            text: 'Siap Panen!',
+            x: plot.tx + plotHalf,
+            y: plot.ty - 0.6,
+            color: '#FACC15',
+            life: 1.0,
+            maxLife: 1.0,
+          });
+        }
+      }
+    }
+
+    // 4. Partner Autonomous Assist (smooth walking toward nearest needing-help plot, zero teleport)
+    if (!room.racePartnerCooldowns) room.racePartnerCooldowns = [1.0, 1.0];
+    if (!room.racePartnerTargets) room.racePartnerTargets = [null, null];
+
+    for (let tIdx = 0; tIdx < 2; tIdx++) {
+      const teamId = (tIdx + 1) as 1 | 2;
+      const racer = room.racers[tIdx];
+      const partner = room.partners[tIdx];
+
+      if (partner.attackAnim > 0) {
+        partner.attackAnim = Math.max(0, partner.attackAnim - TICK_DT);
+      }
+
+      room.racePartnerCooldowns[tIdx] = Math.max(0, room.racePartnerCooldowns[tIdx] - TICK_DT);
+      const teamPlots = room.racePlots.filter((p) => p.team === teamId);
+
+      const isActionableForPartner = (p: RacePlotSnapshot) =>
+        (p.stage === 'PLANTED' && !p.watered) ||
+        (p.stage === 'GROWING' && !p.fertilized) ||
+        p.stage === 'EMPTY';
+
+      let target =
+        room.racePartnerTargets[tIdx] !== null
+          ? teamPlots.find(
+              (p) => p.id === room.racePartnerTargets![tIdx] && isActionableForPartner(p)
+            )
+          : undefined;
+
+      if (!target) {
+        let bestScore = Infinity;
+        for (const p of teamPlots) {
+          if (!isActionableForPartner(p)) continue;
+          const d = Math.hypot(p.tx + plotHalf - partner.x, p.ty + plotHalf - partner.y);
+          const priorityBias =
+            p.stage === 'PLANTED' && !p.watered
+              ? -4.0
+              : p.stage === 'GROWING' && !p.fertilized
+              ? -2.0
+              : 0;
+          if (d + priorityBias < bestScore) {
+            bestScore = d + priorityBias;
+            target = p;
+          }
+        }
+        room.racePartnerTargets[tIdx] = target ? target.id : null;
+      }
+
+      if (target) {
+        const destX = target.tx + plotHalf;
+        const destY = target.ty + PLANTING_RACE_PLOT_SIZE + 0.15;
+        const dx = destX - partner.x;
+        const dy = destY - partner.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 0.45) {
+          const pStep = 5.8 * TICK_DT;
+          const moveRatio = Math.min(1, pStep / dist);
+          partner.x = clamp(
+            partner.x + dx * moveRatio,
+            PLANTING_RACE_BOUNDS.minX,
+            PLANTING_RACE_BOUNDS.maxX
+          );
+          partner.y = clamp(
+            partner.y + dy * moveRatio,
+            PLANTING_RACE_BOUNDS.minY,
+            PLANTING_RACE_BOUNDS.maxY
+          );
+          partner.isMoving = true;
+          partner.walkCycle += TICK_DT * 7.2;
+          partner.facingDir = dirFromVec(dx, dy, partner.facingDir);
+        } else {
+          partner.isMoving = false;
+          partner.facingDir = 'UP';
+          if (room.racePartnerCooldowns[tIdx] <= 0) {
+            room.racePartnerCooldowns[tIdx] = 2.4;
+            partner.attackAnim = 0.35;
+            if (target.stage === 'PLANTED' && !target.watered) {
+              target.watered = true;
+              target.stage = 'GROWING';
+              target.growProgress = Math.max(0.28, target.growProgress);
+              racer.score += 15;
+              room.floatingTexts.push({
+                id: `ft_${randomUUID().slice(0, 8)}`,
+                text: '+15 Partner Siram',
+                x: target.tx + plotHalf,
+                y: target.ty - 0.6,
+                color: '#38BDF8',
+                life: 1.0,
+                maxLife: 1.0,
+              });
+            } else if (target.stage === 'GROWING' && !target.fertilized) {
+              target.fertilized = true;
+              target.growProgress = Math.min(1.0, target.growProgress + 0.45);
+              if (target.growProgress >= 1.0) target.stage = 'READY';
+              racer.score += 15;
+              room.floatingTexts.push({
+                id: `ft_${randomUUID().slice(0, 8)}`,
+                text: '+15 Partner Pupuk',
+                x: target.tx + plotHalf,
+                y: target.ty - 0.6,
+                color: '#F59E0B',
+                life: 1.0,
+                maxLife: 1.0,
+              });
+            } else if (target.stage === 'EMPTY') {
+              target.stage = 'TILLED';
+              racer.score += 10;
+              room.floatingTexts.push({
+                id: `ft_${randomUUID().slice(0, 8)}`,
+                text: '+10 Partner Cangkul',
+                x: target.tx + plotHalf,
+                y: target.ty - 0.6,
+                color: '#A3E635',
+                life: 1.0,
+                maxLife: 1.0,
+              });
+            }
+            room.racePartnerTargets[tIdx] = null;
+          }
+        }
+      } else {
+        partner.isMoving = false;
+      }
+    }
+
+    // 5. Bot Rival AI (smooth walking toward nearest priority plot on Team 2)
+    const isRacer2Bot = !room.sockets.has(room.racers[1].uid);
+    if (isRacer2Bot) {
+      const botRacer = room.racers[1];
+      const botPlots = room.racePlots.filter((p) => p.team === 2);
+      room.botNextActionTime = Math.max(0, (room.botNextActionTime || 0) - TICK_DT);
+
+      const isBotWorkable = (p: RacePlotSnapshot) =>
+        p.stage === 'READY' ||
+        (p.stage === 'PLANTED' && !p.watered) ||
+        p.stage === 'TILLED' ||
+        p.stage === 'EMPTY' ||
+        (p.stage === 'GROWING' && !p.fertilized);
+
+      let chosen =
+        room.raceBotTargetPlotId !== null && room.raceBotTargetPlotId !== undefined
+          ? botPlots.find((p) => p.id === room.raceBotTargetPlotId && isBotWorkable(p))
+          : undefined;
+
+      if (!chosen) {
+        let bestScore = Infinity;
+        for (const p of botPlots) {
+          if (!isBotWorkable(p)) continue;
+          const d = Math.hypot(p.tx + plotHalf - botRacer.x, p.ty + plotHalf - botRacer.y);
+          const priorityBias =
+            p.stage === 'READY'
+              ? -8.0
+              : p.stage === 'PLANTED' && !p.watered
+              ? -5.0
+              : p.stage === 'TILLED'
+              ? -3.0
+              : p.stage === 'EMPTY'
+              ? -1.0
+              : 1.0;
+          if (d + priorityBias < bestScore) {
+            bestScore = d + priorityBias;
+            chosen = p;
+          }
+        }
+        room.raceBotTargetPlotId = chosen ? chosen.id : null;
+      }
+
+      if (chosen) {
+        const destX = chosen.tx + plotHalf;
+        const destY = chosen.ty + PLANTING_RACE_PLOT_SIZE + 0.15;
+        const dx = destX - botRacer.x;
+        const dy = destY - botRacer.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 0.48) {
+          const step = 7.4 * TICK_DT;
+          const ratio = Math.min(1, step / dist);
+          botRacer.x = clamp(
+            botRacer.x + dx * ratio,
+            PLANTING_RACE_BOUNDS.minX,
+            PLANTING_RACE_BOUNDS.maxX
+          );
+          botRacer.y = clamp(
+            botRacer.y + dy * ratio,
+            PLANTING_RACE_BOUNDS.minY,
+            PLANTING_RACE_BOUNDS.maxY
+          );
+          botRacer.isMoving = true;
+          botRacer.walkCycle += TICK_DT * 8.0;
+          botRacer.facingDir = dirFromVec(dx, dy, botRacer.facingDir);
+        } else {
+          botRacer.isMoving = false;
+          if (room.botNextActionTime <= 0) {
+            room.botNextActionTime = 0.42 + Math.random() * 0.22;
+            this.performRacePlotAction(room, botRacer, chosen);
+            room.raceBotTargetPlotId = null;
+          }
+        }
+      } else {
+        botRacer.isMoving = false;
+      }
+    }
+
+    // 6. Check Match Completion (Time Out)
+    if (room.timeRemainingMs <= 0) {
+      const r1 = room.racers[0];
+      const r2 = room.racers[1];
+      const winner = r1.score >= r2.score ? r1 : r2;
+      const loser = winner.uid === r1.uid ? r2 : r1;
+      this.finishRoom(room, winner.uid, loser.uid, 'TIMEOUT');
+      return;
+    }
+
+    this.sendToRoom(room, {
+      type: 'match:snapshot',
+      payload: this.serializeRoom(room),
     });
   }
 
@@ -488,6 +1054,11 @@ export class ArcadeBattleHub {
         type: 'match:snapshot',
         payload: this.serializeRoom(room),
       });
+      return;
+    }
+
+    if (room.gameMode === 'PLANTING_RACE') {
+      this.tickPlantingRace(room);
       return;
     }
 
@@ -960,13 +1531,24 @@ export class ArcadeBattleHub {
     const winner = room.fighters.find((f) => f.uid === winnerUid) ?? room.fighters[0];
     const loser = room.fighters.find((f) => f.uid === loserUid) ?? room.fighters[1];
 
+    let winnerName = `${winner.playerName} (${winner.displayName})`;
+    let loserName = `${loser.playerName} (${loser.displayName})`;
+
+    if (room.gameMode === 'PLANTING_RACE' && room.racers) {
+      const wRacer = room.racers.find((r) => r.uid === winnerUid) ?? room.racers[0];
+      const lRacer = room.racers.find((r) => r.uid === loserUid) ?? room.racers[1];
+      winnerName = `${wRacer.playerName} (Skor: ${wRacer.score} · Panen: ${wRacer.harvestCount})`;
+      loserName = `${lRacer.playerName} (Skor: ${lRacer.score} · Panen: ${lRacer.harvestCount})`;
+    }
+
     const payload: ArcadeMatchFinishedPayload = {
       matchId: room.matchId,
       stakeTier: room.stakeTier,
+      gameMode: room.gameMode,
       winnerUid: winner.uid,
       loserUid: loser.uid,
-      winnerName: `${winner.playerName} (${winner.displayName})`,
-      loserName: `${loser.playerName} (${loser.displayName})`,
+      winnerName,
+      loserName,
       reason,
       fighters: [
         { ...room.fighters[0] },
@@ -976,6 +1558,7 @@ export class ArcadeBattleHub {
         { ...room.partners[0] },
         { ...room.partners[1] },
       ],
+      racers: room.racers ? [{ ...room.racers[0] }, { ...room.racers[1] }] : undefined,
     };
 
     this.sendToRoom(room, { type: 'match:finished', payload });
@@ -989,6 +1572,7 @@ export class ArcadeBattleHub {
     return {
       matchId: room.matchId,
       stakeTier: room.stakeTier,
+      gameMode: room.gameMode,
       status: room.status,
       countdownSec: Math.ceil(room.countdownTimer),
       timeRemainingMs: room.timeRemainingMs,
@@ -1092,13 +1676,24 @@ export class ArcadeBattleHub {
       })),
       slashes: room.slashes.map((s) => ({ ...s })),
       floatingTexts: room.floatingTexts.map((ft) => ({ ...ft })),
+      racePlots: room.racePlots ? room.racePlots.map((p) => ({ ...p })) : undefined,
+      racers: room.racers ? [{ ...room.racers[0] }, { ...room.racers[1] }] : undefined,
     };
   }
 
   private getWaitingByTier(): Record<ArcadeStakeTier, number> {
     const counts: Record<ArcadeStakeTier, number> = { 1000: 0, 10000: 0, 100000: 0 };
     for (const q of this.queue.values()) {
-      counts[q.stakeTier] += 1;
+      counts[q.stakeTier] = (counts[q.stakeTier] || 0) + 1;
+    }
+    return counts;
+  }
+
+  private getWaitingByMode(): Record<ArcadeGameMode, number> {
+    const counts: Record<ArcadeGameMode, number> = { PLANTING_RACE: 0, BATTLE_2V2: 0 };
+    for (const q of this.queue.values()) {
+      const mode = q.gameMode || 'BATTLE_2V2';
+      counts[mode] = (counts[mode] || 0) + 1;
     }
     return counts;
   }
@@ -1107,17 +1702,20 @@ export class ArcadeBattleHub {
     const uid = this.socketToUid.get(ws);
     const queued = uid ? this.queue.get(uid) : undefined;
     const waitingByTier = this.getWaitingByTier();
+    const waitingByMode = this.getWaitingByMode();
     const totalWaiting = waitingByTier[1000] + waitingByTier[10000] + waitingByTier[100000];
     const payload: ArcadeLobbyStatusPayload = {
       onlineCount: this.clients.size,
       waitingByTier,
+      waitingByMode,
       queued: Boolean(queued),
       queuedTier: queued ? queued.stakeTier : null,
+      queuedMode: queued ? queued.gameMode : null,
       statusText: queued
-        ? `Mencari lawan online bertaruh ${queued.stakeTier.toLocaleString('id-ID')} EG...`
+        ? `Mencari lawan ${queued.gameMode === 'PLANTING_RACE' ? '1. Lomba Menanam' : '2. PvP 2vs2'} taruhan ${queued.stakeTier.toLocaleString('id-ID')} EG...`
         : totalWaiting > 0
         ? `${totalWaiting} pemain sedang menunggu lawan di Arcade.`
-        : 'Pilih nominal taruhan & partner untuk mencari lawan.',
+        : 'Pilih jenis permainan (1. Lomba Menanam / 2. PvP 2vs2), taruhan & partner.',
     };
     this.send(ws, { type: 'lobby:status', payload });
   }

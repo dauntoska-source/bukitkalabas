@@ -22,6 +22,7 @@ import {
   ARCADE_PARTNERS,
   ARCADE_PARTNER_LIST,
   ARCADE_STAKE_TIERS,
+  ArcadeGameMode,
   ArcadeLobbyStatusPayload,
   ArcadeMatchFinishedPayload,
   ArcadePartnerId,
@@ -53,6 +54,8 @@ interface ArcadeModalProps {
   level: number;
   gold: number;
   expandedFarmBuilt?: boolean;
+  selectedGameMode?: ArcadeGameMode;
+  onSelectGameMode?: (mode: ArcadeGameMode) => void;
   selectedStake: ArcadeStakeTier;
   onSelectStake: (tier: ArcadeStakeTier) => void;
   selectedPartner: ArcadePartnerId;
@@ -107,6 +110,8 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
   level,
   gold,
   expandedFarmBuilt = false,
+  selectedGameMode = 'PLANTING_RACE',
+  onSelectGameMode,
   selectedStake,
   onSelectStake,
   selectedPartner,
@@ -163,6 +168,7 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
     const f2 = matchResult.fighters[1];
     const p1 = matchResult.partners[0];
     const p2 = matchResult.partners[1];
+    const isRaceMode = matchResult.gameMode === 'PLANTING_RACE';
 
     return (
       <div className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
@@ -186,10 +192,21 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
               </div>
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-stone-100">
-                  {didWin ? 'Kemenangan Duel Arcade!' : 'Kalah di Dalam Ring'}
+                  {isRaceMode
+                    ? didWin
+                      ? 'Kemenangan Lomba Menanam Area 1D!'
+                      : 'Kalah Lomba Menanam Area 1D'
+                    : didWin
+                    ? 'Kemenangan Duel Arcade!'
+                    : 'Kalah di Dalam Ring'}
                 </h2>
                 <p className="text-xs sm:text-sm text-stone-300">
-                  {getFinishReasonLabel(matchResult.reason)} · Taruhan{' '}
+                  {isRaceMode
+                    ? matchResult.reason === 'FORFEIT'
+                      ? 'Lawan Memilih Menyerah'
+                      : `Waktu Selesai (60s) · Skor ${matchResult.racers?.[0]?.score ?? 0} vs ${matchResult.racers?.[1]?.score ?? 0}`
+                    : getFinishReasonLabel(matchResult.reason)}{' '}
+                  · Taruhan{' '}
                   <span className="tabular-nums font-semibold text-amber-300">
                     {formatNumber(matchResult.stakeTier)} EG
                   </span>
@@ -208,9 +225,19 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
-                { fighter: f1, partner: p1, accent: 'border-rose-500/40 bg-rose-950/25' },
-                { fighter: f2, partner: p2, accent: 'border-sky-500/40 bg-sky-950/25' },
-              ].map(({ fighter, partner, accent }) => {
+                {
+                  fighter: f1,
+                  partner: p1,
+                  racer: matchResult.racers?.[0],
+                  accent: 'border-rose-500/40 bg-rose-950/25',
+                },
+                {
+                  fighter: f2,
+                  partner: p2,
+                  racer: matchResult.racers?.[1],
+                  accent: 'border-sky-500/40 bg-sky-950/25',
+                },
+              ].map(({ fighter, partner, racer, accent }) => {
                 const isWinner = fighter.uid === matchResult.winnerUid;
                 const isMe = fighter.uid === myUid;
                 return (
@@ -238,26 +265,45 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="space-y-1.5 text-xs text-stone-300 tabular-nums">
-                      <div className="flex items-center justify-between">
-                        <span>Sisa HP Pemain</span>
-                        <span className="font-semibold">
-                          {Math.max(0, Math.round(fighter.hp))} / {fighter.maxHp}
-                        </span>
+                    {isRaceMode && racer ? (
+                      <div className="space-y-1.5 text-xs text-stone-300 tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span>Total Skor Menanam</span>
+                          <span className="font-bold text-emerald-300">{racer.score} Poin</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Jumlah Panen</span>
+                          <span className="font-semibold text-amber-200">
+                            {racer.harvestCount}x Panen
+                          </span>
+                        </div>
+                        <div className="pt-1.5 border-t border-stone-800 flex items-center justify-between">
+                          <span>Partner: {partner.name}</span>
+                          <span className="font-semibold text-stone-200">Bantu Siram &amp; Pupuk</span>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span>Damage Pemain</span>
-                        <span className="font-semibold text-amber-200">
-                          {Math.round(fighter.damageDealt)}
-                        </span>
+                    ) : (
+                      <div className="space-y-1.5 text-xs text-stone-300 tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span>Sisa HP Pemain</span>
+                          <span className="font-semibold">
+                            {Math.max(0, Math.round(fighter.hp))} / {fighter.maxHp}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Damage Pemain</span>
+                          <span className="font-semibold text-amber-200">
+                            {Math.round(fighter.damageDealt)}
+                          </span>
+                        </div>
+                        <div className="pt-1.5 border-t border-stone-800 flex items-center justify-between">
+                          <span>Partner: {partner.name}</span>
+                          <span className="font-semibold text-stone-200">
+                            {Math.round(partner.damageDealt)} DMG
+                          </span>
+                        </div>
                       </div>
-                      <div className="pt-1.5 border-t border-stone-800 flex items-center justify-between">
-                        <span>Partner: {partner.name}</span>
-                        <span className="font-semibold text-stone-200">
-                          {Math.round(partner.damageDealt)} DMG
-                        </span>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
@@ -653,18 +699,27 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
           ) : isQueued ? (
             <div className="rounded-2xl bg-stone-950/85 border border-amber-500/40 p-6 text-center space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/50 flex items-center justify-center text-amber-300">
-                <Swords className="w-7 h-7 animate-bounce" />
+                {selectedGameMode === 'PLANTING_RACE' ? (
+                  <Sprout className="w-7 h-7 animate-bounce text-emerald-400" />
+                ) : (
+                  <Swords className="w-7 h-7 animate-bounce text-amber-300" />
+                )}
               </div>
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-stone-100">
-                  Mencari Lawan di Antrean Taruhan {formatNumber(lobbyStatus?.queuedTier ?? selectedStake)} EG...
+                  {selectedGameMode === 'PLANTING_RACE'
+                    ? `Mencari Lawan Lomba Menanam Area 1D (Taruhan ${formatNumber(lobbyStatus?.queuedTier ?? selectedStake)} EG)...`
+                    : `Mencari Lawan PvP 2vs2 (Taruhan ${formatNumber(lobbyStatus?.queuedTier ?? selectedStake)} EG)...`}
                 </h3>
                 <p className="text-sm text-stone-300">
                   Pemain: <strong className="text-stone-100">{playerName}</strong> · Partner:{' '}
                   <strong className="text-amber-300">{chosenPartnerSpec.name}</strong>
                 </p>
                 <p className="text-xs text-stone-400">
-                  {lobbyStatus?.statusText || 'Menunggu pemain dari akun lain memilih taruhan yang sama...'}
+                  {lobbyStatus?.statusText ||
+                    (selectedGameMode === 'PLANTING_RACE'
+                      ? 'Menunggu lawan lomba menanam atau otomatis match bot rival dalam 3.8 detik...'
+                      : 'Menunggu pemain dari akun lain memilih taruhan yang sama...')}
                 </p>
               </div>
               <div className="pt-2">
@@ -735,14 +790,120 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Step 0: Pilih Jenis Permainan Arcade */}
+              <section className="space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-bold text-stone-100 flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-amber-500 text-stone-950 text-xs font-black inline-flex items-center justify-center">
+                      ★
+                    </span>
+                    Pilih Jenis Permainan
+                  </h3>
+                  <span className="text-xs text-stone-400">
+                    Pilih mode balapan bertani atau tempur 2vs2
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Mode 1: Lomba Menanam */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectGameMode?.('PLANTING_RACE')}
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer relative overflow-hidden ${
+                      selectedGameMode === 'PLANTING_RACE'
+                        ? 'bg-gradient-to-br from-emerald-950/80 to-stone-950 border-emerald-400 ring-2 ring-emerald-400/40 shadow-lg'
+                        : 'bg-stone-950/80 border-stone-800 hover:border-stone-700'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold">
+                          <Sprout className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-stone-100 flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/30 text-emerald-300 text-[11px] font-black">
+                              1
+                            </span>
+                            Lomba Menanam
+                          </div>
+                          <div className="text-[11px] text-emerald-400/90 font-medium">
+                            Arena Lahan Area 1D · 60 Detik
+                          </div>
+                        </div>
+                      </div>
+                      {selectedGameMode === 'PLANTING_RACE' && (
+                        <span className="text-[11px] font-bold text-emerald-300 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30">
+                          Dipilih
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-stone-300/90 mt-2.5 leading-relaxed">
+                      Balapan menanam tercepat! Cangkul, bibit, siram, pupuk &amp; panen di petak tanah vulkanik Area 1D. Skor tertinggi membawa pulang taruhan EG!
+                    </p>
+                    <div className="mt-2 pt-2 border-t border-emerald-800/30 flex items-center justify-between text-[11px] text-stone-400">
+                      <span>Partner: Otomatis Bantu Siram &amp; Pupuk</span>
+                      <span className="text-amber-300 font-semibold tabular-nums">
+                        {lobbyStatus?.waitingByMode?.PLANTING_RACE ?? 0} menunggu
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Mode 2: PvP 2vs2 */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectGameMode?.('BATTLE_2V2')}
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer relative overflow-hidden ${
+                      selectedGameMode === 'BATTLE_2V2'
+                        ? 'bg-gradient-to-br from-rose-950/80 to-stone-950 border-rose-400 ring-2 ring-rose-400/40 shadow-lg'
+                        : 'bg-stone-950/80 border-stone-800 hover:border-stone-700'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-300 font-bold">
+                          <Swords className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-stone-100 flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-300 text-[11px] font-black">
+                              2
+                            </span>
+                            PvP 2vs2
+                          </div>
+                          <div className="text-[11px] text-rose-400/90 font-medium">
+                            Ring Tempur Area 2B · Adu HP
+                          </div>
+                        </div>
+                      </div>
+                      {selectedGameMode === 'BATTLE_2V2' && (
+                        <span className="text-[11px] font-bold text-rose-300 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/30">
+                          Dipilih
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-stone-300/90 mt-2.5 leading-relaxed">
+                      Duel 2 lawan 2 di Ring Area 2B! Gunakan senjata alat pertanian, lempar kalabas, dan skill tempur partner untuk mengalahkan lawan.
+                    </p>
+                    <div className="mt-2 pt-2 border-t border-rose-800/30 flex items-center justify-between text-[11px] text-stone-400">
+                      <span>Partner: Tempur Mandiri &amp; Support</span>
+                      <span className="text-amber-300 font-semibold tabular-nums">
+                        {lobbyStatus?.waitingByMode?.BATTLE_2V2 ?? 0} menunggu
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </section>
+
               {/* Step 1: Stake Agreement */}
               <section className="space-y-2.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="text-sm font-bold text-stone-100">
-                    1. Kesepakatan Biaya Battle
+                    Taruhan Biaya Pertandingan
                   </h3>
                   <span className="text-xs text-stone-400">
-                    Pemain yang kalah wajib membayar biaya yang disepakati ke pemenang.
+                    Pemenang membawa pulang seluruh taruhan yang disepakati.
                   </span>
                 </div>
 
@@ -777,10 +938,10 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                           {!canAfford
                             ? 'Saldo kas belum mencukupi'
                             : tier === 1000
-                            ? 'Duel santai pemula'
+                            ? 'Taruhan santai pemula'
                             : tier === 10000
                             ? 'Taruhan menengah populer'
-                            : 'Duel taruhan sultan!'}
+                            : 'Taruhan sultan bergengsi!'}
                         </div>
                       </button>
                     );
@@ -792,10 +953,12 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
               <section className="space-y-2.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="text-sm font-bold text-stone-100">
-                    2. Pilih Partner Pendamping (Otomatis Bertarung)
+                    Pilih Partner Pendamping
                   </h3>
                   <span className="text-xs text-stone-400">
-                    2 Robot (Tanah / Api) atau NPC Desa Bukit Kalabas
+                    {selectedGameMode === 'PLANTING_RACE'
+                      ? 'Partner otomatis membantu menyiram & memupuk tanamanmu'
+                      : '2 Robot atau NPC Desa Bukit Kalabas bertarung mandiri'}
                   </span>
                 </div>
 
@@ -850,31 +1013,58 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                 </div>
               </section>
 
-              {/* Battle Rules & Arsenal Summary */}
-              <section className="rounded-xl bg-stone-950/80 border border-stone-800 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-300">
-                <div className="flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-lime-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-stone-100">
-                      Senjata Arena (Tap &amp; Action)
+              {/* Rules & Summary menyesuaikan Mode */}
+              {selectedGameMode === 'PLANTING_RACE' ? (
+                <section className="rounded-xl bg-stone-950/80 border border-emerald-800/50 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-300">
+                  <div className="flex items-start gap-2.5">
+                    <Sprout className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-stone-100">
+                        1. Lomba Menanam Area 1D (60 Detik)
+                      </div>
+                      <p className="text-stone-400 mt-0.5">
+                        Tap petak tanah timmu untuk Cangkul ➜ Tanam ➜ Siram ➜ Pupuk ➜ Panen. Setiap panen memberikan skor!
+                      </p>
                     </div>
-                    <p className="text-stone-400 mt-0.5">
-                      Pilih Buah Kalabas Lempar, Cangkul, Ember Siram, Kapak, atau Sabit lalu tekan tombol Serang di layar.
-                    </p>
                   </div>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <Shield className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-stone-100">
-                      Arena Ring Area 2B
+                  <div className="flex items-start gap-2.5">
+                    <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-stone-100">
+                        Bantuan Cerdas Partner
+                      </div>
+                      <p className="text-stone-400 mt-0.5">
+                        Partner timmu bergerak mandiri menyiram dan memupuk petak tanah agar tanaman cepat siap dipanen.
+                      </p>
                     </div>
-                    <p className="text-stone-400 mt-0.5">
-                      Tap lantai ring untuk berjalan ke titik tujuan (tanpa keyboard). Partner bertarung mandiri menyerang lawan &amp; partnernya.
-                    </p>
                   </div>
-                </div>
-              </section>
+                </section>
+              ) : (
+                <section className="rounded-xl bg-stone-950/80 border border-stone-800 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-300">
+                  <div className="flex items-start gap-2.5">
+                    <Sparkles className="w-4 h-4 text-lime-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-stone-100">
+                        Senjata Arena (Tap &amp; Action)
+                      </div>
+                      <p className="text-stone-400 mt-0.5">
+                        Pilih Buah Kalabas Lempar, Cangkul, Ember Siram, Kapak, atau Sabit lalu tekan tombol Serang di layar.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <Shield className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-stone-100">
+                        Arena Ring Area 2B
+                      </div>
+                      <p className="text-stone-400 mt-0.5">
+                        Tap lantai ring untuk berjalan ke titik tujuan (tanpa keyboard). Partner bertarung mandiri menyerang lawan &amp; partnernya.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>
@@ -890,7 +1080,11 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                 </span>
               ) : (
                 <span>
-                  {playerName} ({farmName} · Lv.{level}) · Partner:{' '}
+                  {playerName} ({farmName} · Lv.{level}) · Mode:{' '}
+                  <strong className="text-amber-300">
+                    {selectedGameMode === 'PLANTING_RACE' ? '1. Lomba Menanam' : '2. PvP 2vs2'}
+                  </strong>{' '}
+                  · Partner:{' '}
                   <strong className="text-stone-200">{chosenPartnerSpec.name}</strong>
                 </span>
               )}
@@ -912,12 +1106,20 @@ export const ArcadeModal: React.FC<ArcadeModalProps> = ({
                   className={`px-5 py-2 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 ${
                     !user || insufficientGold
                       ? 'bg-stone-700 text-stone-400 cursor-not-allowed'
+                      : selectedGameMode === 'PLANTING_RACE'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 cursor-pointer'
                       : 'bg-amber-500 hover:bg-amber-400 text-stone-950 cursor-pointer'
                   }`}
                 >
-                  <Swords className="w-4 h-4" />
+                  {selectedGameMode === 'PLANTING_RACE' ? (
+                    <Sprout className="w-4 h-4" />
+                  ) : (
+                    <Swords className="w-4 h-4" />
+                  )}
                   {insufficientGold
                     ? `Butuh ${formatNumber(selectedStake)} EG`
+                    : selectedGameMode === 'PLANTING_RACE'
+                    ? `Mulai Lomba (${formatNumber(selectedStake)} EG)`
                     : `Cari Lawan (${formatNumber(selectedStake)} EG)`}
                 </button>
               )}

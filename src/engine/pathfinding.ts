@@ -155,6 +155,10 @@ function runWeightedPath(
     [0, -1],
     [1, 0],
     [-1, 0],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
   ];
 
   let foundKey = -1;
@@ -180,9 +184,26 @@ function runWeightedPath(
       if (visited[nKey]) continue;
       if (hardBlockedKeys && hardBlockedKeys.has(nKey) && !goalSet.has(nKey)) continue;
 
-      // Prefer dry land & wooden bridges (cost 1) over wading through river water
-      const baseCost = map.tiles[ny][nx] === 'RIVER_WATER' ? riverCost : 1;
-      const entityPenalty = softPenaltyKeys && softPenaltyKeys.has(nKey) ? 60 : 0;
+      const isDiag = dx !== 0 && dy !== 0;
+      if (isDiag) {
+        // Prevent corner clipping: both adjacent orthogonal tiles must be clear
+        if (
+          !isTileWalkableForPlayer(scene, cx + dx, cy, worldObjects) ||
+          !isTileWalkableForPlayer(scene, cx, cy + dy, worldObjects)
+        ) {
+          continue;
+        }
+        const k1 = key(cx + dx, cy);
+        const k2 = key(cx, cy + dy);
+        if (hardBlockedKeys && (hardBlockedKeys.has(k1) || hardBlockedKeys.has(k2))) {
+          continue;
+        }
+      }
+
+      // Prefer dry land & wooden bridges (cost 10) over wading through river water
+      const stepFactor = isDiag ? 14 : 10;
+      const baseCost = (map.tiles[ny][nx] === 'RIVER_WATER' ? riverCost : 1) * stepFactor;
+      const entityPenalty = softPenaltyKeys && softPenaltyKeys.has(nKey) ? 600 : 0;
       const nextCost = curCost + baseCost + entityPenalty;
       if (nextCost < dist[nKey]) {
         dist[nKey] = nextCost;

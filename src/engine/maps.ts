@@ -726,6 +726,55 @@ function buildArcadeArenaMap(): SceneMap {
   return m;
 }
 
+export { PLANTING_RACE_PLOTS_DEF } from '../types/arcade';
+
+function buildPlantingRaceMap(): SceneMap {
+  // Arena Lomba Menanam: Adaptasi langsung dari petak lahan Area 1D (Kebun PT TMD, 51x50, 4x10 petak/tim)
+  const m = map('PLANTING_RACE', 'Arena Lomba Menanam · Area 1D 4x10', 51, 50, 'GRASS');
+  const g = m.tiles;
+
+  // Outer safety fences
+  fillRect(g, 0, 0, 50, 0, 'FENCE');
+  fillRect(g, 0, 49, 50, 49, 'FENCE');
+  fillRect(g, 0, 0, 0, 49, 'FENCE');
+  fillRect(g, 50, 0, 50, 49, 'FENCE');
+
+  // Northern canal & decorative river from Area 1D
+  for (let tx = 0; tx <= 50; tx++) {
+    if (tx >= 1 && tx <= 49) {
+      g[2][tx] = 'RIVER_BANK';
+      g[5][tx] = 'RIVER_BANK';
+    }
+    fillRect(g, tx, 3, tx, 4, 'RIVER_WATER');
+  }
+  fillRect(g, 24, 3, 26, 4, 'WOOD_BRIDGE');
+
+  // Center grand avenue dividing Team 1 and Team 2 (Area 1D stone road)
+  fillRect(g, 24, 5, 26, 48, 'STONE_ROAD');
+
+  // Side-by-side rich volcanic plots (Lahan Vulkanik 4x10 Area 1D)
+  // Left: Tim 1 / Player 1 (cols 8,11,14,17; rows 12..39)
+  fillRect(g, 6, 10, 20, 42, 'VOLCANIC_ZONE');
+  // Right: Tim 2 / Opponent (cols 32,35,38,41; rows 12..39)
+  fillRect(g, 30, 10, 44, 42, 'VOLCANIC_ZONE');
+
+  // Surrounding paths & decorative groves
+  fillEllipse(g, 3.5, 9.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
+  fillEllipse(g, 47.5, 9.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
+  fillEllipse(g, 3.5, 45.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
+  fillEllipse(g, 47.5, 45.5, 2.4, 2.2, 'DARK_GRASS', ['GRASS']);
+
+  // Irrigation springs at the top corners of each field
+  g[8][7] = 'WATER';
+  g[8][8] = 'RIVER_BANK';
+  g[8][43] = 'WATER';
+  g[8][42] = 'RIVER_BANK';
+
+  m.portals = [];
+  m.interactZones = [];
+  return m;
+}
+
 export const TAMBAK_MINA_JAYA_LAYOUT = {
   scene: 'AREA_3A' as const,
   // Rumah Petambak Tambak Mina Jaya (sebelah kanan sungai saluran tambak): 6x4 tile
@@ -1118,6 +1167,7 @@ export const SCENE_MAPS: Record<SceneId, SceneMap> = {
   PEAK: buildPeakMap(),
   CLIFF: buildCliffMap(),
   ARCADE_ARENA: buildArcadeArenaMap(),
+  PLANTING_RACE: buildPlantingRaceMap(),
 };
 
 export const ARCADE_HOUSE_PRICE = 1_750_000;
@@ -1312,65 +1362,50 @@ function makeObj(
 export function createForestSceneObjects(startSeq = 200): WorldObject[] {
   const objs: WorldObject[] = [];
   let seq = startSeq;
-  // Area 2A Dense Woodland: 3x timber trees (39 -> 117) and 3x fruit trees (15 -> 45)
+  // Area 2A Woodland: Spaced timber & fruit trees with open walking lanes (>= 2 tile clearance around paths/forage)
   const trees: [number, number][] = [
-    // Original 39 timber trees
-    [8, 7], [12, 7], [16, 7], [18, 7], [30, 7], [33, 7],
-    [9, 10], [13, 10], [18, 10], [31, 9], [33, 12],
-    [8, 13], [12, 13], [30, 13], [32, 15],
-    [8, 16], [11, 16], [15, 16], [23, 16],
-    [8, 24], [10, 24], [31, 25], [33, 24], [27, 33], [31, 32],
-    [3, 3], [7, 2], [14, 3], [27, 3], [35, 3], [39, 5],
-    [3, 10], [38, 11], [39, 16], [3, 24], [5, 36], [14, 37], [36, 36], [39, 30],
-    // +78 additional dense forest timber trees (total 117 = 3x)
-    // North-west deep canopy (tx: 2..19, ty: 2..18, clear of KBT1 & path 17..20)
-    [2, 5], [5, 2], [9, 3], [16, 2], [19, 4],
-    [4, 8], [7, 5], [11, 6], [15, 5], [19, 8], [2, 13],
-    [5, 11], [7, 11], [11, 10], [14, 10], [19, 11],
-    [4, 15], [6, 14], [10, 14], [13, 14], [15, 14], [2, 17],
-    [5, 18], [7, 18], [9, 18], [15, 18],
-    // North-east deep canopy (tx: 25..40, ty: 2..18, clear of river & signs)
-    [25, 2], [29, 2], [32, 3], [37, 2], [40, 3], [26, 6],
-    [28, 6], [31, 5], [34, 6], [37, 6], [40, 8], [27, 9],
-    [29, 9], [35, 10], [37, 13], [40, 12], [29, 11], [33, 10],
-    [31, 14], [34, 14], [36, 16], [38, 15], [33, 18], [35, 18],
-    // South-west & central strip between road & river + deep south woods (ty: 23..40)
-    [2, 26], [5, 25], [7, 26], [12, 26], [3, 33], [7, 33],
-    [9, 34], [12, 33], [15, 34], [17, 37], [20, 35], [22, 37],
-    [2, 39], [8, 39], [11, 38], [19, 39], [25, 38], [28, 36],
-    // South-east deep canopy (tx: 30..40, ty: 23..40)
-    [33, 27], [36, 24], [38, 25], [40, 27], [34, 30], [37, 30],
-    [39, 34], [34, 38], [30, 39], [37, 39],
+    // North-west canopy
+    [3, 3], [7, 2], [11, 5], [15, 3], [19, 4],
+    [3, 10], [8, 7], [13, 8], [18, 8],
+    [4, 15], [8, 13], [12, 15], [16, 15],
+    // North-east canopy
+    [27, 3], [32, 3], [37, 2],
+    [30, 7], [35, 6], [40, 5],
+    [32, 12], [38, 11], [35, 15], [39, 16],
+    // South-west & central woods (ty: 24..40)
+    [3, 25], [8, 25], [12, 27], [17, 27],
+    [4, 33], [9, 34], [14, 37], [20, 35],
+    [3, 39], [9, 39], [19, 39], [25, 38],
+    // South-east woods
+    [31, 25], [37, 25], [34, 30], [39, 30],
+    [31, 35], [36, 36], [39, 39],
   ];
   for (const [x, y] of trees) objs.push(makeObj('FOREST', x, y, 'TREE', `obj_${seq++}`, '', 'Pohon Hutan Rimbun'));
 
   const fruitTrees: [number, number, string][] = [
-    // Original 15 fruit trees (5 mangga, 5 durian, 5 kelapa_gading)
-    [10, 8, 'buah_mangga'], [14, 8, 'buah_durian'], [17, 9, 'kelapa_gading'],
+    // Spaced fruit trees (mangga, durian, kelapa_gading) with clear aisles around every tree
+    [10, 8, 'buah_mangga'], [14, 8, 'buah_durian'], [17, 10, 'kelapa_gading'],
     [9, 14, 'buah_durian'], [14, 14, 'buah_mangga'], [21, 14, 'kelapa_gading'],
     [31, 17, 'buah_mangga'], [9, 23, 'kelapa_gading'], [15, 24, 'buah_durian'],
-    [21, 18, 'buah_mangga'], [29, 30, 'buah_durian'],
+    [21, 18, 'buah_mangga'], [29, 32, 'buah_durian'],
     [5, 6, 'buah_mangga'], [36, 8, 'kelapa_gading'], [36, 26, 'buah_mangga'], [9, 36, 'buah_durian'],
-    // +30 additional fruit trees (10 mangga, 10 durian, 10 kelapa_gading -> total 45 = 3x)
     [3, 7, 'buah_mangga'], [12, 3, 'buah_durian'], [19, 6, 'kelapa_gading'],
-    [6, 9, 'buah_durian'], [15, 11, 'buah_mangga'], [10, 12, 'kelapa_gading'],
+    [6, 10, 'buah_durian'], [16, 12, 'buah_mangga'],
     [25, 4, 'buah_mangga'], [34, 4, 'buah_durian'], [38, 6, 'kelapa_gading'],
     [27, 7, 'buah_durian'], [36, 11, 'buah_mangga'], [39, 14, 'kelapa_gading'],
-    [32, 17, 'buah_mangga'], [34, 16, 'buah_durian'], [24, 14, 'kelapa_gading'],
-    [4, 24, 'buah_durian'], [14, 23, 'buah_mangga'], [24, 24, 'kelapa_gading'],
-    [34, 24, 'buah_mangga'], [38, 23, 'buah_durian'], [33, 29, 'kelapa_gading'],
-    [38, 28, 'buah_durian'], [4, 34, 'buah_mangga'], [12, 35, 'kelapa_gading'],
+    [34, 17, 'buah_durian'], [24, 14, 'kelapa_gading'],
+    [5, 23, 'buah_durian'], [13, 22, 'buah_mangga'], [24, 24, 'kelapa_gading'],
+    [34, 23, 'buah_mangga'], [38, 23, 'buah_durian'], [33, 29, 'kelapa_gading'],
+    [38, 28, 'buah_durian'], [5, 35, 'buah_mangga'], [12, 35, 'kelapa_gading'],
     [18, 33, 'buah_mangga'], [25, 35, 'buah_durian'], [32, 35, 'kelapa_gading'],
     [24, 39, 'buah_mangga'], [28, 39, 'buah_durian'], [39, 37, 'kelapa_gading'],
   ];
   for (const [x, y, fruitId] of fruitTrees) objs.push(makeObj('FOREST', x, y, 'FRUIT_TREE', `obj_${seq++}`, fruitId));
 
   const rocks: [number, number][] = [
-    [12, 24], [22, 24], [29, 13], [15, 12], [23, 24], [29, 10], [31, 15],
-    [23, 25], [22, 23], [32, 10], [32, 26], [32, 29], [29, 27],
-    [30, 26], [31, 28], [32, 28], [28, 29], [25, 31], [12, 25],
-    [14, 25], [16, 26], [15, 26], [21, 31],
-    [6, 15], [35, 17], [35, 33], [17, 35],
+    [11, 24], [16, 26], [22, 24], [29, 13], [15, 10],
+    [29, 10], [32, 26], [28, 30], [21, 32],
+    [6, 15], [35, 33], [17, 35],
   ];
   for (const [x, y] of rocks) objs.push(makeObj('FOREST', x, y, 'ROCK', `obj_${seq++}`));
 
@@ -1490,18 +1525,16 @@ export function spawnFallenKalabasDrops(existingObjs: WorldObject[], startSeq = 
 }
 
 export function createLabSceneObjects(startSeq = 2000): WorldObject[] {
-  // Area 1C (Lab PT TMD): 2x Kalabas trees (33 -> 66)
+  // Area 1C (Lab PT TMD): Spaced Kalabas trees with wide walking aisles (no diagonal pinch traps)
   const coords: [number, number][] = [
-    // Original 33 Kalabas trees
-    [10, 9], [13, 10], [10, 19], [13, 20], [10, 23], [13, 26], [10, 30], [14, 31],
+    [10, 9], [13, 12], [10, 18], [13, 21], [10, 25], [14, 31],
     [39, 9], [36, 12], [39, 16], [36, 19], [39, 23], [36, 26], [39, 30], [35, 31],
     [18, 28], [21, 31], [28, 31], [31, 28],
     [4, 4], [12, 4], [25, 4], [38, 4], [46, 4],
     [4, 10], [45, 11], [46, 21], [45, 33], [5, 34], [14, 36], [36, 36], [46, 36],
-    // +33 additional Kalabas trees (total 66 = 2x)
-    [8, 3], [16, 3], [21, 5], [29, 5], [34, 3], [42, 3], [19, 6], [31, 6], [8, 7], [42, 7],
-    [3, 7], [6, 9], [2, 19], [6, 21], [3, 25], [7, 26], [3, 30], [8, 32], [3, 36], [9, 36],
-    [42, 10], [47, 13], [42, 15], [47, 17], [42, 20], [43, 25], [47, 28], [43, 30], [42, 35], [48, 34],
+    [8, 4], [17, 3], [34, 3], [42, 4], [19, 6], [31, 6],
+    [3, 16], [6, 21], [3, 25], [7, 27], [3, 30], [8, 33],
+    [42, 15], [47, 17], [43, 25], [47, 28], [43, 30],
     [18, 34], [21, 36], [31, 35],
   ];
   const trees = coords.map(([x, y], i) => makeObj('LAB', x, y, 'FRUIT_TREE', `obj_${startSeq + i}`, 'buah_kalabas', 'Pohon Kalabas Tua Rimbun'));
