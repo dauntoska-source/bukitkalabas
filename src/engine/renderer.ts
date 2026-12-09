@@ -1,6 +1,6 @@
 import { getKbtStationForScene } from '../data/kbtStations';
 import { VENDING_MACHINE_FOOTPRINT } from '../data/vendingItems';
-import { SEASONS } from '../data/cropsAndItems';
+import { CROPS, SEASONS } from '../data/cropsAndItems';
 import {
   PlotState,
   SceneId,
@@ -9,7 +9,15 @@ import {
   WeatherType,
   WorldObject,
 } from '../types/game';
-import { drawCropFoliage, drawLushTreeOrObject, drawSoilBed } from './botanicalRenderer';
+import {
+  AVG_ORNAMENTAL_BUILDING_GRASSES,
+  AVG_SHORT_ORNAMENTAL_TREES,
+  drawCropFoliage,
+  drawLushTreeOrObject,
+  drawOrnamentalBuildingGrass,
+  drawShortOrnamentalTree,
+  drawSoilBed,
+} from './botanicalRenderer';
 import { drawFarmerCharacter, PlayerActionKind } from './characterRenderer';
 import {
   drawArcadeBuildingExterior,
@@ -40,6 +48,7 @@ import {
   drawTernakSenoFenceRow,
   drawTernakSenoKandangBase,
   LivestockAnimal,
+  PakSenoDrawParams,
 } from './senoRanch';
 import {
   drawTambakMinaJayaExterior,
@@ -60,6 +69,56 @@ import {
   drawPakHartoCharacter,
   HartoRiniCharDrawParams,
 } from './hartoRiniRenderer';
+import {
+  BuNurwatiDrawParams,
+  drawBuNurwatiCharacter,
+} from './buNurwatiRenderer';
+
+const AREA_3A_WEST_DECORATIVE_PLOTS: PlotState[] = (() => {
+  const westCrops = ['jagung_manis', 'singkong', 'kacang_tanah', 'kedelai'] as const;
+  const eastCrops = ['tomat_lokal', 'cabai_rawit', 'terong_ungu', 'kangkung'] as const;
+  const plots: PlotState[] = [];
+  for (let ty = 58; ty <= 65; ty++) {
+    const band = Math.floor((ty - 58) / 2);
+    const westCropId = westCrops[band] ?? 'jagung_manis';
+    const westCrop = CROPS[westCropId];
+    for (let tx = 23; tx <= 28; tx++) {
+      plots.push({
+        key: `AREA_3A_WEST:${tx}:${ty}`,
+        scene: 'FARM',
+        tx,
+        ty,
+        tilled: true,
+        watered: true,
+        fertilized: false,
+        dryDays: 0,
+        cropId: westCropId,
+        growthProgress: westCrop ? westCrop.growthDays : 4,
+        readyToHarvest: true,
+        wilted: false,
+      });
+    }
+    const eastCropId = eastCrops[band] ?? 'tomat_lokal';
+    const eastCrop = CROPS[eastCropId];
+    for (let tx = 31; tx <= 36; tx++) {
+      plots.push({
+        key: `AREA_3A_WEST:${tx}:${ty}`,
+        scene: 'FARM',
+        tx,
+        ty,
+        tilled: true,
+        watered: true,
+        fertilized: false,
+        dryDays: 0,
+        cropId: eastCropId,
+        growthProgress: eastCrop ? eastCrop.growthDays : 4,
+        readyToHarvest: true,
+        wilted: false,
+      });
+    }
+  }
+  return plots;
+})();
 import { getCachedWellSprite, preloadWellSprite } from '../utils/spriteLoader';
 import { ARCADE_ARENA_BOUNDS, ArcadeMatchSnapshot } from '../types/arcade';
 import {
@@ -139,6 +198,8 @@ export interface RenderState {
   tetehTina?: TetehTinaDrawParams | null;
   pakHarto?: HartoRiniCharDrawParams | null;
   buRini?: HartoRiniCharDrawParams | null;
+  buNurwati?: BuNurwatiDrawParams | null;
+  pakSeno?: PakSenoDrawParams | null;
   robotApi?: RobotApiDrawParams | null;
   projectiles?: CombatProjectile[];
   riverFish?: RiverFish[];
@@ -603,6 +664,207 @@ function drawStaticTile(
         ctx.beginPath();
         ctx.ellipse(px + 24, py + 23, 4.5, 2.8, 0.25, 0, Math.PI * 2);
         ctx.fill();
+      }
+      break;
+    }
+    case 'ASPHALT_ROAD': {
+      const tiles = SCENE_MAPS[state.scene].tiles;
+      const h = tiles.length;
+      const w = tiles[0].length;
+      const tileAt = (nx: number, ny: number): TileKind | undefined =>
+        ny >= 0 && ny < h && nx >= 0 && nx < w ? tiles[ny][nx] : undefined;
+      const isAsphalt = (nx: number, ny: number): boolean => tileAt(nx, ny) === 'ASPHALT_ROAD';
+      const isOpenEdge = (t?: TileKind): boolean =>
+        t === undefined ||
+        t === 'ASPHALT_ROAD' ||
+        t === 'WOOD_BRIDGE' ||
+        t === 'PAVED_ROCK' ||
+        t === 'LAB_FLOOR' ||
+        t === 'DOOR' ||
+        t === 'DIRT_PATH';
+
+      const topT = tileAt(tx, ty - 1);
+      const botT = tileAt(tx, ty + 1);
+      const leftT = tileAt(tx - 1, ty);
+      const rightT = tileAt(tx + 1, ty);
+
+      const n = topT === 'ASPHALT_ROAD';
+      const sN = botT === 'ASPHALT_ROAD';
+      const wN = leftT === 'ASPHALT_ROAD';
+      const eN = rightT === 'ASPHALT_ROAD';
+
+      // Dark grey asphalt base surface with smooth slate tone
+      const aspG = ctx.createLinearGradient(px, py, px + s, py + s);
+      aspG.addColorStop(0, '#374151');
+      aspG.addColorStop(0.55, '#2E3744');
+      aspG.addColorStop(1, '#28313D');
+      ctx.fillStyle = aspG;
+      fillTile(px, py);
+
+      // Subtle mineral aggregate micro-flecks for realistic asphalt grain
+      for (let i = 0; i < 8; i++) {
+        const fh = Math.abs((tx * 31337 + ty * 7919 + i * 104729) % 997);
+        const fx = px + 4 + (fh % (s - 8));
+        const fy = py + 4 + (Math.floor(fh / 17) % (s - 8));
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(226, 232, 240, 0.065)' : 'rgba(15, 23, 42, 0.2)';
+        ctx.fillRect(fx, fy, 1.4, 1.4);
+      }
+
+      // Outer thin concrete sidewalks / curbs (trotoar tipis) & white edge markings
+      const curbN = !isOpenEdge(topT);
+      const curbS = !isOpenEdge(botT);
+      const curbW = !isOpenEdge(leftT);
+      const curbE = !isOpenEdge(rightT);
+      const cw = 5;
+
+      // White edge lines just inside the outer curbs
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.62)';
+      if (curbN) {
+        const x0 = curbW ? 7.5 : 0;
+        const x1 = curbE ? s - 7.5 : s;
+        if (x1 > x0) ctx.fillRect(px + x0, py + cw + 2.2, x1 - x0, 1.4);
+      }
+      if (curbS) {
+        const x0 = curbW ? 7.5 : 0;
+        const x1 = curbE ? s - 7.5 : s;
+        if (x1 > x0) ctx.fillRect(px + x0, py + s - cw - 3.6, x1 - x0, 1.4);
+      }
+      if (curbW) {
+        const y0 = curbN ? 7.5 : 0;
+        const y1 = curbS ? s - 7.5 : s;
+        if (y1 > y0) ctx.fillRect(px + cw + 2.2, py + y0, 1.4, y1 - y0);
+      }
+      if (curbE) {
+        const y0 = curbN ? 7.5 : 0;
+        const y1 = curbS ? s - 7.5 : s;
+        if (y1 > y0) ctx.fillRect(px + s - cw - 3.6, py + y0, 1.4, y1 - y0);
+      }
+
+      // Draw sidewalk curb concrete bands
+      if (curbN) {
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(px, py, s, cw - 1);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(px + (curbW ? cw - 1 : 0), py + cw - 1, s - (curbW ? cw - 1 : 0) - (curbE ? cw - 1 : 0), 1.2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+        ctx.fillRect(px + 24, py, 1, cw - 1);
+      }
+      if (curbS) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(px, py + s - cw + 1, s, cw - 1);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(px + (curbW ? cw - 1 : 0), py + s - cw, s - (curbW ? cw - 1 : 0) - (curbE ? cw - 1 : 0), 1.2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+        ctx.fillRect(px + 24, py + s - cw + 1, 1, cw - 1);
+      }
+      if (curbW) {
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(px, py, cw - 1, s);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(px + cw - 1, py + (curbN ? cw - 1 : 0), 1.2, s - (curbN ? cw - 1 : 0) - (curbS ? cw - 1 : 0));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+        ctx.fillRect(px, py + 24, cw - 1, 1);
+      }
+      if (curbE) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(px + s - cw + 1, py, cw - 1, s);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(px + s - cw, py + (curbN ? cw - 1 : 0), 1.2, s - (curbN ? cw - 1 : 0) - (curbS ? cw - 1 : 0));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+        ctx.fillRect(px + s - cw + 1, py + 24, cw - 1, 1);
+      }
+
+      // Inner-corner curb caps & edge-line fillets at 90-degree bends & T-junctions
+      const drawInnerCornerCurb = (cx: number, cy: number, ex: number, ey: number, shade: string) => {
+        ctx.fillStyle = shade;
+        ctx.fillRect(cx, cy, cw - 1, cw - 1);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(ex, ey, 1.4, 1.4);
+      };
+      if (n && wN && !isOpenEdge(tileAt(tx - 1, ty - 1))) {
+        drawInnerCornerCurb(px, py, px + cw - 1, py + cw - 1, '#CBD5E1');
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.62)';
+        ctx.fillRect(px + cw + 2.2, py + cw + 2.2, 1.6, 1.6);
+      }
+      if (n && eN && !isOpenEdge(tileAt(tx + 1, ty - 1))) {
+        drawInnerCornerCurb(px + s - cw + 1, py, px + s - cw, py + cw - 1, '#94A3B8');
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.62)';
+        ctx.fillRect(px + s - cw - 3.6, py + cw + 2.2, 1.6, 1.6);
+      }
+      if (sN && wN && !isOpenEdge(tileAt(tx - 1, ty + 1))) {
+        drawInnerCornerCurb(px, py + s - cw + 1, px + cw - 1, py + s - cw, '#94A3B8');
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.62)';
+        ctx.fillRect(px + cw + 2.2, py + s - cw - 3.6, 1.6, 1.6);
+      }
+      if (sN && eN && !isOpenEdge(tileAt(tx + 1, ty + 1))) {
+        drawInnerCornerCurb(px + s - cw + 1, py + s - cw + 1, px + s - cw, py + s - cw, '#94A3B8');
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.62)';
+        ctx.fillRect(px + s - cw - 3.6, py + s - cw - 3.6, 1.6, 1.6);
+      }
+
+      // 2-lane white dashed center divider (garis marka putih pemisah ruas kiri & kanan)
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+      const isLeftLaneVertical = !wN && eN && !isAsphalt(tx + 2, ty);
+      const isRightLaneVertical = wN && !eN && !isAsphalt(tx - 2, ty);
+      const isTopLaneHorizontal = !n && sN && !isAsphalt(tx, ty + 2);
+      const isBottomLaneHorizontal = n && !sN && !isAsphalt(tx, ty - 2);
+
+      if (isLeftLaneVertical) {
+        ctx.fillRect(px + s - 1.3, py + 4, 1.3, 14);
+        ctx.fillRect(px + s - 1.3, py + 28, 1.3, 14);
+      } else if (isRightLaneVertical) {
+        ctx.fillRect(px, py + 4, 1.3, 14);
+        ctx.fillRect(px, py + 28, 1.3, 14);
+      } else if (isTopLaneHorizontal) {
+        ctx.fillRect(px + 4, py + s - 1.3, 14, 1.3);
+        ctx.fillRect(px + 28, py + s - 1.3, 14, 1.3);
+      } else if (isBottomLaneHorizontal) {
+        ctx.fillRect(px + 4, py, 14, 1.3);
+        ctx.fillRect(px + 28, py, 14, 1.3);
+      } else if (n && sN && wN && eN) {
+        // Curved dashed center divider inside pure 2-lane 90-degree bends
+        let arcCx = 0;
+        let arcCy = 0;
+        let a1 = 0;
+        let a2 = 0;
+        let hasBendArc = false;
+        if (!isAsphalt(tx - 1, ty + 1) && !isAsphalt(tx + 2, ty - 1) && !isAsphalt(tx + 1, ty - 2)) {
+          arcCx = px;
+          arcCy = py + s;
+          a1 = -Math.PI * 0.5;
+          a2 = 0;
+          hasBendArc = true;
+        } else if (!isAsphalt(tx + 1, ty + 1) && !isAsphalt(tx - 2, ty - 1) && !isAsphalt(tx - 1, ty - 2)) {
+          arcCx = px + s;
+          arcCy = py + s;
+          a1 = Math.PI;
+          a2 = Math.PI * 1.5;
+          hasBendArc = true;
+        } else if (!isAsphalt(tx - 1, ty - 1) && !isAsphalt(tx + 2, ty + 1) && !isAsphalt(tx + 1, ty + 2)) {
+          arcCx = px;
+          arcCy = py;
+          a1 = 0;
+          a2 = Math.PI * 0.5;
+          hasBendArc = true;
+        } else if (!isAsphalt(tx + 1, ty - 1) && !isAsphalt(tx - 2, ty + 1) && !isAsphalt(tx - 1, ty + 2)) {
+          arcCx = px + s;
+          arcCy = py;
+          a1 = Math.PI * 0.5;
+          a2 = Math.PI;
+          hasBendArc = true;
+        }
+        if (hasBendArc) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'butt';
+          ctx.setLineDash([12, 9]);
+          ctx.lineDashOffset = -3;
+          ctx.beginPath();
+          ctx.arc(arcCx, arcCy, s, a1, a2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       break;
     }
@@ -3086,7 +3348,65 @@ function drawArea1BWaterfallEdgesStatic(ctx: CanvasRenderingContext2D) {
   ctx.restore();
 }
 
-function drawArea1AAlunAlunDynamic(ctx: CanvasRenderingContext2D, state: RenderState) {
+const radialGlowStampCache = new Map<string, HTMLCanvasElement>();
+
+function getRadialGlowStamp(
+  c0: string,
+  cMid: string | null,
+  cEnd: string,
+  midStop = 0.5
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${c0}|${cMid ?? ''}|${cEnd}|${midStop}`;
+  const cached = radialGlowStampCache.get(key);
+  if (cached) return cached;
+  if (radialGlowStampCache.size > 48) {
+    radialGlowStampCache.clear();
+  }
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const gCtx = canvas.getContext('2d');
+  if (!gCtx) return null;
+  const half = size / 2;
+  const g = gCtx.createRadialGradient(half, half, 2, half, half, half);
+  g.addColorStop(0, c0);
+  if (cMid) g.addColorStop(midStop, cMid);
+  g.addColorStop(1, cEnd);
+  gCtx.fillStyle = g;
+  gCtx.beginPath();
+  gCtx.arc(half, half, half, 0, Math.PI * 2);
+  gCtx.fill();
+  radialGlowStampCache.set(key, canvas);
+  return canvas;
+}
+
+function drawRadialGlowStamp(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  c0: string,
+  cMid: string | null,
+  cEnd: string,
+  midStop = 0.5
+): void {
+  if (r <= 0.5) return;
+  const stamp = getRadialGlowStamp(c0, cMid, cEnd, midStop);
+  if (stamp) {
+    ctx.drawImage(stamp, cx - r, cy - r, r * 2, r * 2);
+  }
+}
+
+function drawArea1AAlunAlunDynamic(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  startTx: number,
+  endTx: number,
+  startTy: number,
+  endTy: number
+) {
   const s = TILE_SIZE;
   const lawnLeft = 24 * s;
   const lawnTop = 14 * s;
@@ -3095,16 +3415,22 @@ function drawArea1AAlunAlunDynamic(ctx: CanvasRenderingContext2D, state: RenderS
   const cy = 18 * s;
 
   ctx.save();
-  const wind = getWorldWind(cx, cy, state.elapsedTime);
-  for (let ty = 14; ty <= 21; ty++) {
-    for (let tx = 24; tx <= 31; tx++) {
-      const distLayer = Math.max(Math.abs(tx - 27.5), Math.abs(ty - 17.5));
-      const darkCol = distLayer < 1.5 ? '#0B3B1D' : distLayer < 2.8 ? '#1E6B32' : '#4E9E35';
-      const hiCol = distLayer < 1.5 ? '#228B44' : distLayer < 2.8 ? '#65D16E' : '#B7F48C';
-      const h = Math.abs(((tx * 73856093) ^ (ty * 19349663)) % 100);
-      drawGrassTuft(ctx, tx * s + 12 + (h % 22), ty * s + 22 + ((h * 3) % 16), 0.85, wind * 0.8, darkCol, hiCol);
-      if (h < 32) {
-        drawGrassTuft(ctx, tx * s + 32 - (h % 14), ty * s + 38 - (h % 12), 0.72, wind * 0.7, darkCol, hiCol);
+  const minTx = Math.max(24, startTx);
+  const maxTx = Math.min(31, endTx);
+  const minTy = Math.max(14, startTy);
+  const maxTy = Math.min(21, endTy);
+  if (minTx <= maxTx && minTy <= maxTy) {
+    const wind = getWorldWind(cx, cy, state.elapsedTime);
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const distLayer = Math.max(Math.abs(tx - 27.5), Math.abs(ty - 17.5));
+        const darkCol = distLayer < 1.5 ? '#0B3B1D' : distLayer < 2.8 ? '#1E6B32' : '#4E9E35';
+        const hiCol = distLayer < 1.5 ? '#228B44' : distLayer < 2.8 ? '#65D16E' : '#B7F48C';
+        const h = Math.abs(((tx * 73856093) ^ (ty * 19349663)) % 100);
+        drawGrassTuft(ctx, tx * s + 12 + (h % 22), ty * s + 22 + ((h * 3) % 16), 0.85, wind * 0.8, darkCol, hiCol);
+        if (h < 32) {
+          drawGrassTuft(ctx, tx * s + 32 - (h % 14), ty * s + 38 - (h % 12), 0.72, wind * 0.7, darkCol, hiCol);
+        }
       }
     }
   }
@@ -3117,13 +3443,7 @@ function drawArea1AAlunAlunDynamic(ctx: CanvasRenderingContext2D, state: RenderS
     [lawnLeft + lawnSize + 10, lawnTop + lawnSize + 10],
   ]) {
     if (isLit) {
-      const glow = ctx.createRadialGradient(pxCorner, pyCorner - 4, 2, pxCorner, pyCorner - 4, 42);
-      glow.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
-      glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(pxCorner, pyCorner - 4, 42, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowStamp(ctx, pxCorner, pyCorner - 4, 42, 'rgba(253, 224, 71, 0.45)', null, 'rgba(253, 224, 71, 0)');
     }
     ctx.fillStyle = isLit ? '#FEF08A' : '#E7E0D3';
     ctx.beginPath();
@@ -3596,6 +3916,7 @@ function drawFarmSouthHighlandBluffStatic(ctx: CanvasRenderingContext2D, state: 
 
 const GEOMETRIC_TILES = new Set<TileKind>([
   'STONE_ROAD',
+  'ASPHALT_ROAD',
   'PAVED_ROCK',
   'PLAZA_GRASS',
   'FARM_ZONE',
@@ -4149,6 +4470,7 @@ function drawStaticOrganicTerrainPass(
       nt === 'DIRT_PATH' ||
       nt === 'RIVER_BANK' ||
       nt === 'STONE_ROAD' ||
+      nt === 'ASPHALT_ROAD' ||
       nt === 'TAMBAK_POND';
     ctx.save();
     ctx.beginPath();
@@ -4188,7 +4510,8 @@ function drawStaticOrganicTerrainPass(
       nt === 'WOOD_BRIDGE' ||
       nt === 'DIRT_PATH' ||
       nt === 'TAMBAK_POND' ||
-      nt === 'STONE_ROAD'
+      nt === 'STONE_ROAD' ||
+      nt === 'ASPHALT_ROAD'
   );
   ctx.fillStyle = '#C9B186';
   ctx.fill();
@@ -4213,7 +4536,8 @@ function drawStaticOrganicTerrainPass(
       nt === 'WOOD_BRIDGE' ||
       nt === 'DIRT_PATH' ||
       nt === 'TAMBAK_POND' ||
-      nt === 'STONE_ROAD'
+      nt === 'STONE_ROAD' ||
+      nt === 'ASPHALT_ROAD'
   );
   ctx.stroke();
   ctx.restore();
@@ -4232,6 +4556,7 @@ function drawStaticOrganicTerrainPass(
     5.5,
     (nt) =>
       nt === 'STONE_ROAD' ||
+      nt === 'ASPHALT_ROAD' ||
       nt === 'PAVED_ROCK' ||
       nt === 'WOOD_BRIDGE' ||
       nt === 'DOOR' ||
@@ -4259,6 +4584,7 @@ function drawStaticOrganicTerrainPass(
     5.5,
     (nt) =>
       nt === 'STONE_ROAD' ||
+      nt === 'ASPHALT_ROAD' ||
       nt === 'PAVED_ROCK' ||
       nt === 'WOOD_BRIDGE' ||
       nt === 'DOOR' ||
@@ -4905,7 +5231,7 @@ export function renderGameWorld(
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = 'medium';
   ctx.fillStyle = state.scene === 'HOUSE' ? '#1C140F' : '#142416';
   ctx.fillRect(0, 0, width, height);
 
@@ -5001,7 +5327,7 @@ export function renderGameWorld(
       ctx.restore();
     }
   } else if (state.scene === 'AREA_1A') {
-    drawArea1AAlunAlunDynamic(ctx, state);
+    drawArea1AAlunAlunDynamic(ctx, state, startTx, endTx, startTy, endTy);
   } else if (state.scene === 'HOUSE') {
     drawHouseInteriorBase(ctx, state);
   } else if (state.scene === 'LAB') {
@@ -5015,6 +5341,13 @@ export function renderGameWorld(
   }
 
   // 2. Tilled Soil Beds & Active Farming Ground Feedback Pulses
+  if (state.scene === 'AREA_3A_WEST') {
+    for (const plot of AREA_3A_WEST_DECORATIVE_PLOTS) {
+      if (plot.tx < startTx || plot.tx > endTx || plot.ty < startTy || plot.ty > endTy) continue;
+      drawSoilBed(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE);
+    }
+  }
+
   if (state.scene === 'FARM' || state.scene === 'ORCHARD') {
     for (const plot of Object.values(state.plots)) {
       if (plot.scene !== state.scene) continue;
@@ -5376,6 +5709,18 @@ export function renderGameWorld(
     });
   }
 
+  if (state.scene === 'AREA_3A_WEST') {
+    for (const plot of AREA_3A_WEST_DECORATIVE_PLOTS) {
+      if (plot.tx < startTx - 1 || plot.tx > endTx + 1 || plot.ty < startTy - 1 || plot.ty > endTy + 1) continue;
+      depthQueue.push({
+        sortY: (plot.ty + 0.62) * TILE_SIZE,
+        order: plot.tx,
+        draw: () =>
+          drawCropFoliage(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE, state.elapsedTime),
+      });
+    }
+  }
+
   if (state.scene === 'FARM' || state.scene === 'ORCHARD') {
     for (const plot of Object.values(state.plots)) {
       if (plot.scene !== state.scene || !plot.tilled || !plot.cropId) continue;
@@ -5420,16 +5765,54 @@ export function renderGameWorld(
     const arcadeCenterX = 41.35 * TILE_SIZE;
     const arcadeCenterY = 20.8 * TILE_SIZE;
     if (
-      arcadeCenterX >= visLeft - TILE_SIZE * 9 &&
-      arcadeCenterX <= visRight + TILE_SIZE * 9 &&
-      arcadeCenterY >= visTop - TILE_SIZE * 6 &&
-      arcadeCenterY <= visBottom + TILE_SIZE * 6
+      arcadeCenterX >= visLeft - TILE_SIZE * 10 &&
+      arcadeCenterX <= visRight + TILE_SIZE * 10 &&
+      arcadeCenterY >= visTop - TILE_SIZE * 7 &&
+      arcadeCenterY <= visBottom + TILE_SIZE * 7
     ) {
       depthQueue.push({
         sortY: 21.35 * TILE_SIZE,
         order: 41,
         draw: () => drawArcadeBuildingExterior(ctx, state),
       });
+      for (const grass of AVG_ORNAMENTAL_BUILDING_GRASSES) {
+        const gx = grass.tx * TILE_SIZE;
+        const gy = grass.ty * TILE_SIZE;
+        if (gx >= visLeft && gx <= visRight && gy >= visTop && gy <= visBottom) {
+          depthQueue.push({
+            sortY: gy,
+            order: grass.tx,
+            draw: () =>
+              drawOrnamentalBuildingGrass(
+                ctx,
+                gx,
+                gy,
+                grass.scale,
+                grass.variant,
+                state.elapsedTime
+              ),
+          });
+        }
+      }
+      for (const tree of AVG_SHORT_ORNAMENTAL_TREES) {
+        const txPx = tree.tx * TILE_SIZE;
+        const tyPx = tree.ty * TILE_SIZE;
+        if (txPx >= visLeft && txPx <= visRight && tyPx >= visTop && tyPx <= visBottom) {
+          depthQueue.push({
+            sortY: tyPx,
+            order: tree.tx,
+            draw: () =>
+              drawShortOrnamentalTree(
+                ctx,
+                txPx,
+                tyPx,
+                tree.scale,
+                tree.variant,
+                state.elapsedTime
+              ),
+          });
+        }
+      }
     }
     const pt3CenterX = 17.0 * TILE_SIZE;
     const pt3CenterY = 27.5 * TILE_SIZE;
@@ -5526,9 +5909,11 @@ export function renderGameWorld(
       });
     }
 
+    const senoX = state.pakSeno?.x ?? TERNAK_SENO_LAYOUT.senoPos.x;
+    const senoY = state.pakSeno?.y ?? TERNAK_SENO_LAYOUT.senoPos.y;
     depthQueue.push({
-      sortY: TERNAK_SENO_LAYOUT.senoPos.y * TILE_SIZE + 3,
-      order: Math.round(TERNAK_SENO_LAYOUT.senoPos.x * 10),
+      sortY: senoY * TILE_SIZE + 3,
+      order: Math.round(senoX * 10),
       draw: () => drawPakSenoNpc(ctx, state),
     });
 
@@ -5686,6 +6071,15 @@ export function renderGameWorld(
     });
   }
 
+  const buNurwati = state.buNurwati;
+  if (buNurwati) {
+    depthQueue.push({
+      sortY: buNurwati.y * TILE_SIZE + 3,
+      order: Math.round(buNurwati.x * 10),
+      draw: () => drawBuNurwatiCharacter(ctx, buNurwati),
+    });
+  }
+
   if (state.scene === 'ARCADE_ARENA') {
     depthQueue.push({
       sortY: ARCADE_ARENA_BOUNDS.ringMinY * TILE_SIZE,
@@ -5771,15 +6165,17 @@ export function renderGameWorld(
       ctx.fillText(p.text, p.x, p.y);
     } else if (p.kind === 'FIREFLY') {
       const pulse = 0.75 + Math.sin(state.elapsedTime * 7 + p.x) * 0.25;
-      const fg = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.size * 3.4);
-      fg.addColorStop(0, '#FFFFFF');
-      fg.addColorStop(0.35, p.color);
-      fg.addColorStop(1, 'rgba(190, 242, 100, 0)');
       ctx.globalAlpha = alpha * pulse;
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * 3.4, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowStamp(
+        ctx,
+        p.x,
+        p.y,
+        p.size * 3.4,
+        '#FFFFFF',
+        p.color,
+        'rgba(190, 242, 100, 0)',
+        0.35
+      );
     } else if (p.kind === 'WATER') {
       ctx.translate(p.x, p.y);
       const ang = Math.atan2(p.vy, p.vx);
@@ -5832,14 +6228,16 @@ export function renderGameWorld(
       const swayX = Math.sin(state.elapsedTime * 3.4 + p.y * 0.14) * (1.8 + lifeProg * 3.5);
       const r = p.size * (0.72 + lifeProg * 1.45);
       ctx.globalAlpha = Math.max(0, puffAlpha);
-      const sg = ctx.createRadialGradient(p.x + swayX, p.y, 0.5, p.x + swayX, p.y, r);
-      sg.addColorStop(0, p.color);
-      sg.addColorStop(0.55, 'rgba(226, 232, 240, 0.36)');
-      sg.addColorStop(1, 'rgba(226, 232, 240, 0)');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(p.x + swayX, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowStamp(
+        ctx,
+        p.x + swayX,
+        p.y,
+        r,
+        p.color,
+        'rgba(226, 232, 240, 0.36)',
+        'rgba(226, 232, 240, 0)',
+        0.55
+      );
     } else if (p.kind === 'STEAM') {
       // Delicate narrow rising warm coffee steam wisp
       const lifeProg = 1 - alpha;
@@ -5847,23 +6245,16 @@ export function renderGameWorld(
       const swayX = Math.sin(state.elapsedTime * 4.5 + p.y * 0.2) * (1.2 + lifeProg * 2.4);
       const r = p.size * (0.65 + lifeProg * 0.9);
       ctx.globalAlpha = Math.max(0, steamAlpha);
-      const stg = ctx.createRadialGradient(p.x + swayX, p.y, 0.4, p.x + swayX, p.y, r * 1.2);
-      stg.addColorStop(0, p.color);
-      stg.addColorStop(1, 'rgba(255, 251, 235, 0)');
-      ctx.fillStyle = stg;
-      ctx.beginPath();
-      ctx.ellipse(p.x + swayX, p.y, r * 0.85, r * 1.25, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const stStamp = getRadialGlowStamp(p.color, null, 'rgba(255, 251, 235, 0)');
+      if (stStamp) {
+        const rx = r * 0.85;
+        const ry = r * 1.25;
+        ctx.drawImage(stStamp, p.x + swayX - rx, p.y - ry, rx * 2, ry * 2);
+      }
     } else {
       // DUST: soft expanding radial puff
       const r = p.size * (1.5 - alpha * 0.5);
-      const dg = ctx.createRadialGradient(p.x, p.y, 0.4, p.x, p.y, r);
-      dg.addColorStop(0, p.color);
-      dg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = dg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowStamp(ctx, p.x, p.y, r, p.color, null, 'rgba(0, 0, 0, 0)');
     }
     ctx.restore();
   }
@@ -5961,54 +6352,55 @@ export function renderGameWorld(
           { x: 17.0 * TILE_SIZE, y: 28.0 * TILE_SIZE, r: 260 },  // PT3 front
         ];
         for (const lamp of area1ALamps) {
-          const lGrad = ctx.createRadialGradient(lamp.x, lamp.y, 8, lamp.x, lamp.y, lamp.r);
-          lGrad.addColorStop(0, 'rgba(254, 240, 138, 0.65)');
-          lGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.30)');
-          lGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-          ctx.fillStyle = lGrad;
-          ctx.beginPath();
-          ctx.arc(lamp.x, lamp.y, lamp.r, 0, Math.PI * 2);
-          ctx.fill();
+          drawRadialGlowStamp(
+            ctx,
+            lamp.x,
+            lamp.y,
+            lamp.r,
+            'rgba(254, 240, 138, 0.65)',
+            'rgba(251, 191, 36, 0.30)',
+            'rgba(251, 191, 36, 0)',
+            0.5
+          );
         }
       }
 
-      const grad = ctx.createRadialGradient(
+      drawRadialGlowStamp(
+        ctx,
         playerScreenX,
         playerScreenY - 24,
-        14,
-        playerScreenX,
-        playerScreenY - 24,
-        150
+        150,
+        'rgba(253, 224, 71, 0.24)',
+        null,
+        'rgba(253, 224, 71, 0)'
       );
-      grad.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
-      grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(playerScreenX, playerScreenY - 24, 150, 0, Math.PI * 2);
-      ctx.fill();
 
       if (state.bangDwi) {
         const bx = state.bangDwi.x * TILE_SIZE;
         const by = state.bangDwi.y * TILE_SIZE - 26;
-        const bGrad = ctx.createRadialGradient(bx, by, 10, bx, by, 125);
-        bGrad.addColorStop(0, 'rgba(254, 240, 138, 0.28)');
-        bGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.fillStyle = bGrad;
-        ctx.beginPath();
-        ctx.arc(bx, by, 125, 0, Math.PI * 2);
-        ctx.fill();
+        drawRadialGlowStamp(
+          ctx,
+          bx,
+          by,
+          125,
+          'rgba(254, 240, 138, 0.28)',
+          null,
+          'rgba(254, 240, 138, 0)'
+        );
       }
 
       if (state.scene === 'AREA_3A_WEST') {
         const lx = POS_JAGA_LAYOUT.doorPos.x * TILE_SIZE - 10;
         const ly = POS_JAGA_LAYOUT.doorPos.y * TILE_SIZE - 18;
-        const lGrad = ctx.createRadialGradient(lx, ly, 6, lx, ly, 92);
-        lGrad.addColorStop(0, 'rgba(253, 224, 71, 0.30)');
-        lGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-        ctx.fillStyle = lGrad;
-        ctx.beginPath();
-        ctx.arc(lx, ly, 92, 0, Math.PI * 2);
-        ctx.fill();
+        drawRadialGlowStamp(
+          ctx,
+          lx,
+          ly,
+          92,
+          'rgba(253, 224, 71, 0.30)',
+          null,
+          'rgba(253, 224, 71, 0)'
+        );
       }
     }
 

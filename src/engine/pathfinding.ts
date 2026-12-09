@@ -75,13 +75,13 @@ export function findNearestWalkableTile(
   return bestAny ? { tx: bestAny.tx, ty: bestAny.ty } : null;
 }
 
-export interface BlockedEntityPos {
+interface BlockedEntityPos {
   x: number;
   y: number;
   isPlayer?: boolean;
 }
 
-export interface FindPathOptions {
+interface FindPathOptions {
   blockedEntities?: BlockedEntityPos[];
   riverCost?: number;
 }

@@ -1,5 +1,6 @@
 import { FacingDir } from './renderer';
 import { TILE_SIZE } from './maps';
+import { CROPS, ITEMS } from '../data/cropsAndItems';
 import {
   FarmerFrontBackPartRig,
   FarmerSideRig,
@@ -17,6 +18,7 @@ export type PlayerActionKind =
   | 'WATER'
   | 'PLANT'
   | 'HARVEST'
+  | 'STRIKE'
   | 'CONSUME';
 
 interface FarmerDrawParams {
@@ -56,9 +58,9 @@ function easeOutBack(t: number): number {
   return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
 }
 
-export type ConsumeVariant = 'FOOD' | 'DRINK_OTHER' | 'COFFEE' | 'CIGARETTE';
+type ConsumeVariant = 'FOOD' | 'DRINK_OTHER' | 'COFFEE' | 'CIGARETTE';
 
-export interface ConsumeProfile {
+interface ConsumeProfile {
   variant: ConsumeVariant;
   durationSec: number;
   isHotCoffee: boolean;
@@ -171,11 +173,68 @@ function computeActionPose(
 
   if (kind === 'NONE' || p <= 0) return neutral;
 
-  if (kind === 'HOE' || kind === 'AXE') {
-    const heavy = kind === 'AXE' ? 1.15 : 1.08;
-    const strikeArm = kind === 'AXE' ? -1.18 : -0.92;
-    const strikeWrist = kind === 'AXE' ? 0.14 : 0.16;
-    const windupArm = kind === 'AXE' ? -2.72 : -2.58;
+  if (kind === 'HOE') {
+    // Dedicated overhead-to-ground digging stroke with soil bite & slight pull-back
+    if (p < 0.28) {
+      const t = easeOutCubic(p / 0.28);
+      return {
+        ...neutral,
+        squatY: lerp(0, -1.5, t),
+        torsoLean: lerp(0, -0.20, t),
+        headTilt: lerp(0, -0.09, t),
+        stanceSpread: lerp(0, 2.2, t),
+        armForward: lerp(-0.12, -2.82, t),
+        wristAngle: lerp(0.12, -0.36, t),
+        frontArcArm: lerp(0, -1.1, t),
+      };
+    } else if (p < 0.52) {
+      const t = easeInOutCubic((p - 0.28) / 0.24);
+      return {
+        ...neutral,
+        squatY: lerp(-1.5, 4.9, t),
+        torsoLean: lerp(-0.20, 0.36, t),
+        headTilt: lerp(-0.09, 0.18, t),
+        stanceSpread: 2.2 + t * 0.85,
+        armForward: lerp(-2.82, -1.16, t),
+        wristAngle: lerp(-0.36, -0.18, t),
+        frontArcArm: lerp(-1.1, 1.05, t),
+        slashAlpha: Math.sin(t * Math.PI) * 0.92,
+      };
+    } else if (p < 0.72) {
+      // Blade bites into earth and pulls back slightly
+      const t = (p - 0.52) / 0.20;
+      const pull = Math.sin(t * Math.PI);
+      return {
+        ...neutral,
+        squatY: 4.9 - pull * 0.85,
+        torsoLean: 0.36 - pull * 0.06,
+        headTilt: 0.18,
+        stanceSpread: 3.05,
+        armForward: lerp(-1.16, -0.84, t),
+        wristAngle: lerp(-0.18, 0.08, t),
+        frontArcArm: 1.05,
+        slashAlpha: (1 - t) * 0.22,
+      };
+    } else {
+      const t = easeOutCubic((p - 0.72) / 0.28);
+      return {
+        ...neutral,
+        squatY: lerp(4.1, 0, t),
+        torsoLean: lerp(0.30, 0, t),
+        headTilt: lerp(0.18, 0, t),
+        stanceSpread: lerp(3.05, 0, t),
+        armForward: lerp(-0.84, 0, t),
+        wristAngle: lerp(0.08, 0, t),
+        frontArcArm: lerp(1.05, 0, t),
+      };
+    }
+  }
+
+  if (kind === 'AXE') {
+    const heavy = 1.15;
+    const strikeArm = -1.18;
+    const strikeWrist = 0.14;
+    const windupArm = -2.72;
     if (p < 0.28) {
       const t = easeOutCubic(p / 0.28);
       return {
@@ -227,6 +286,43 @@ function computeActionPose(
         armForward: lerp(strikeArm, 0, t),
         wristAngle: lerp(strikeWrist, 0, t),
         frontArcArm: lerp(1.05, 0, t),
+      };
+    }
+  }
+
+  if (kind === 'STRIKE') {
+    if (p < 0.24) {
+      const t = easeOutCubic(p / 0.24);
+      return {
+        ...neutral,
+        squatY: lerp(0, 1.6, t),
+        torsoLean: lerp(0, -0.10, t),
+        stanceSpread: lerp(0, 1.8, t),
+        armForward: lerp(0, 0.45, t),
+        wristAngle: lerp(0, -0.18, t),
+      };
+    } else if (p < 0.58) {
+      const t = easeInOutCubic((p - 0.24) / 0.34);
+      return {
+        ...neutral,
+        squatY: lerp(1.6, 3.0, t),
+        torsoLean: lerp(-0.10, 0.24, t),
+        headTilt: 0.08,
+        stanceSpread: 2.2,
+        armForward: lerp(0.45, -1.62, t),
+        wristAngle: lerp(-0.18, 0.12, t),
+        slashAlpha: Math.sin(t * Math.PI) * 0.72,
+      };
+    } else {
+      const t = easeOutCubic((p - 0.58) / 0.42);
+      return {
+        ...neutral,
+        squatY: lerp(3.0, 0, t),
+        torsoLean: lerp(0.24, 0, t),
+        headTilt: lerp(0.08, 0, t),
+        stanceSpread: lerp(2.2, 0, t),
+        armForward: lerp(-1.62, 0, t),
+        wristAngle: lerp(0.12, 0, t),
       };
     }
   }
@@ -604,14 +700,47 @@ function computeActionPose(
 // ============================================================================
 // 2x DETAILED HELD TOOLS & WEAPONS
 // ============================================================================
+type HeldVisualKind = PlayerActionKind | 'HELD_ITEM';
+
+function resolvePassiveHeldKind(selectedItemId: string): HeldVisualKind | null {
+  const id = (selectedItemId || '').trim();
+  if (!id) return null;
+  const item = ITEMS[id];
+  if (!item) return null;
+  if (item.toolKind === 'HOE') return 'HOE';
+  if (item.toolKind === 'AXE') return 'AXE';
+  if (item.toolKind === 'SCYTHE') return 'SCYTHE';
+  if (item.toolKind === 'WATERING_CAN') return 'WATER';
+  if (item.weaponKind === 'SWORD') return 'SWORD';
+  if (item.weaponKind === 'RIFLE') return 'RIFLE';
+  if (item.category === 'SEED' || id === 'pupuk_kompos') return 'PLANT';
+  return 'HELD_ITEM';
+}
+
 function drawHeldToolAtHand(
   ctx: CanvasRenderingContext2D,
-  kind: PlayerActionKind,
+  kind: HeldVisualKind,
   wristAngle: number,
   pose: ActionPose,
   params: FarmerDrawParams,
   parentArmRot = 0
 ) {
+  if (kind === 'HARVEST' || kind === 'STRIKE') {
+    const heldKind = resolvePassiveHeldKind(params.selectedItemId);
+    if (!heldKind) return;
+    const uprightKind =
+      heldKind === 'WATER' || heldKind === 'PLANT' || heldKind === 'HELD_ITEM';
+    drawHeldToolAtHand(
+      ctx,
+      heldKind,
+      uprightKind ? 0.06 : wristAngle,
+      pose,
+      params,
+      parentArmRot
+    );
+    return;
+  }
+
   ctx.save();
   ctx.strokeStyle = EDGE_TOOL;
   ctx.lineWidth = 0.52;
@@ -619,66 +748,66 @@ function drawHeldToolAtHand(
   ctx.lineCap = 'round';
 
   if (kind === 'HOE') {
-    // Cangkul 1:1 with ItemIcon.tsx: warm amber-wood handle + brass collar + rivet + broad digging blade facing -X (soilward)
+    // Cangkul 1:1 with ItemIcon.tsx: warm amber-wood handle + brass collar + rivet + wide perpendicular forged digging blade facing soilward (-X)
     ctx.rotate(wristAngle);
 
     // Dark handle outline & warm wood shaft (#451A03 -> #D97706 -> #FBBF24)
     ctx.fillStyle = '#D97706';
     ctx.strokeStyle = '#451A03';
-    ctx.lineWidth = 0.72;
+    ctx.lineWidth = 0.78;
     ctx.beginPath();
-    ctx.roundRect(-1.55, -5.0, 3.1, 25.0, 1.3);
+    ctx.roundRect(-1.65, -5.4, 3.3, 25.8, 1.35);
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
-    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.moveTo(-0.45, -3.5);
-    ctx.lineTo(-0.45, 17.5);
+    ctx.moveTo(-0.45, -3.8);
+    ctx.lineTo(-0.45, 17.8);
     ctx.stroke();
 
     // Grip cuff inside hand
     ctx.fillStyle = '#451A03';
     ctx.beginPath();
-    ctx.roundRect(-1.65, -2.8, 3.3, 4.8, 0.75);
+    ctx.roundRect(-1.75, -3.0, 3.5, 4.8, 0.75);
     ctx.fill();
 
-    // Broad flat steel digging blade perpendicular to handle on -X (faces DOWN into earth during swing!)
+    // Broad flat steel digging blade perpendicular to handle on -X (bites straight into earth on swing)
     ctx.fillStyle = '#64748B';
     ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 0.78;
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
-    ctx.moveTo(1.2, 16.4);
-    ctx.lineTo(-9.4, 16.1);
-    ctx.lineTo(-10.1, 22.8);
-    ctx.lineTo(0.8, 21.3);
+    ctx.moveTo(1.8, 16.4);
+    ctx.lineTo(-11.2, 16.2);
+    ctx.lineTo(-12.2, 23.8);
+    ctx.lineTo(1.0, 21.8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Beveled sharpened cutting edge (#F1F5F9)
+    // Beveled sharpened steel cutting edge (#F1F5F9)
     ctx.fillStyle = '#F1F5F9';
     ctx.beginPath();
-    ctx.moveTo(-9.0, 16.5);
-    ctx.lineTo(-9.6, 22.2);
-    ctx.lineTo(-6.8, 21.8);
-    ctx.lineTo(-6.3, 16.5);
+    ctx.moveTo(-10.8, 16.7);
+    ctx.lineTo(-11.7, 23.2);
+    ctx.lineTo(-8.4, 22.7);
+    ctx.lineTo(-7.8, 16.6);
     ctx.closePath();
     ctx.fill();
 
     // Brass collar & iron socket rivet
     ctx.fillStyle = '#F59E0B';
     ctx.strokeStyle = '#451A03';
-    ctx.lineWidth = 0.65;
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
-    ctx.roundRect(-2.1, 15.6, 4.2, 2.5, 0.85);
+    ctx.roundRect(-2.4, 15.6, 4.8, 2.7, 0.9);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#E2E8F0';
     ctx.beginPath();
-    ctx.arc(-0.3, 18.7, 0.78, 0, Math.PI * 2);
+    ctx.arc(-0.4, 19.0, 0.85, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'AXE') {
     // Kapak 1:1 with ItemIcon.tsx: walnut handle + crimson leather pommel + dark hammer poll (+X) + flared wedge blade (-X) + orange collar
@@ -1071,7 +1200,12 @@ function drawHeldToolAtHand(
       ctx.quadraticCurveTo(0, 1.0, 1.3, 1.4);
       ctx.stroke();
     } else {
-      // 1:1 Kraft seed packet (#FEF3C7 with #78350F border, #B45309 dashed seam, and inner crop frame)
+      // 1:1 Kraft seed packet with colors matching the selected crop
+      const selectedDef = ITEMS[params.selectedItemId];
+      const cropDef = selectedDef?.cropId ? CROPS[selectedDef.cropId] : undefined;
+      const leafBorder = cropDef?.colors.leaf ?? '#22C55E';
+      const fruitAccent = cropDef?.colors.fruit ?? '#16A34A';
+
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#78350F';
       ctx.lineWidth = 0.72;
@@ -1088,21 +1222,25 @@ function drawHeldToolAtHand(
       ctx.stroke();
 
       ctx.fillStyle = '#FFFBEB';
-      ctx.strokeStyle = '#22C55E';
+      ctx.strokeStyle = leafBorder;
       ctx.lineWidth = 0.55;
       ctx.beginPath();
       ctx.roundRect(-2.0, -0.3, 4.0, 3.8, 0.6);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#16A34A';
+      ctx.fillStyle = fruitAccent;
       ctx.beginPath();
-      ctx.arc(0, 1.6, 1.15, 0, Math.PI * 2);
+      ctx.arc(0, 1.6, 1.2, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
 
     if (pose.seedAlpha > 0) {
+      const selectedDef = ITEMS[params.selectedItemId];
+      const cropDef = selectedDef?.cropId ? CROPS[selectedDef.cropId] : undefined;
+      const seedColorA = isCompost ? '#A3E635' : cropDef?.colors.fruit ?? '#BEF264';
+      const seedColorB = isCompost ? '#78350F' : cropDef?.colors.sprout ?? '#FDE047';
       ctx.save();
       ctx.globalAlpha = pose.seedAlpha;
       for (let i = 0; i < 6; i++) {
@@ -1110,7 +1248,7 @@ function drawHeldToolAtHand(
         const spread = (i - 2.5) * 1.4;
         const dx = 1.8 + spread * (0.4 + st * 0.8);
         const dy = 4.2 + st * 4.0 + 0.5 * 22.0 * st * st;
-        ctx.fillStyle = isCompost ? '#A3E635' : i % 2 === 0 ? '#BEF264' : '#FDE047';
+        ctx.fillStyle = i % 2 === 0 ? seedColorA : seedColorB;
         ctx.beginPath();
         ctx.ellipse(dx, dy, 0.95, 1.35, spread * 0.1, 0, Math.PI * 2);
         ctx.fill();
@@ -1441,44 +1579,144 @@ function drawHeldToolAtHand(
         ctx.ellipse(0, 0.1, 3.0, 0.9, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (id.includes('ikan')) {
-        ctx.fillStyle = '#F59E0B';
-        ctx.strokeStyle = '#78350F';
-        ctx.lineWidth = 0.7;
+        const fishFill = id.includes('tomang')
+          ? '#0D9488'
+          : id.includes('lele')
+          ? '#334155'
+          : '#CBD5E1';
+        const fishStroke = id.includes('tomang')
+          ? '#042F2E'
+          : id.includes('lele')
+          ? '#0F172A'
+          : '#334155';
+        ctx.fillStyle = fishFill;
+        ctx.strokeStyle = fishStroke;
+        ctx.lineWidth = 0.68;
         ctx.beginPath();
-        ctx.ellipse(0, 0.3, 3.5, 1.8, 0.12, 0, Math.PI * 2);
+        ctx.ellipse(-0.3, 0.3, 3.2, 1.65, 0.08, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      } else if (id.includes('pisang') || id.includes('jagung')) {
+        ctx.beginPath();
+        ctx.moveTo(2.4, 0.5);
+        ctx.lineTo(4.0, -1.0);
+        ctx.lineTo(3.9, 2.0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('jamur')) {
+        ctx.fillStyle = '#FEF3C7';
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.roundRect(-1.1, 0.2, 2.2, 2.5, 0.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.ellipse(0, 0.3, 2.8, 1.7, 0, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('herbal') || id.includes('kangkung')) {
+        ctx.fillStyle = '#10B981';
+        ctx.strokeStyle = '#065F46';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.ellipse(-1.1, 0, 1.5, 2.4, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(1.1, 0, 1.5, 2.4, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('ginseng')) {
+        ctx.fillStyle = '#FBBF24';
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.roundRect(-1.2, -1.8, 2.4, 4.4, 0.9);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.arc(-0.5, -2.3, 0.65, 0, Math.PI * 2);
+        ctx.arc(0.6, -2.3, 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (id.includes('jagung')) {
         ctx.fillStyle = '#FACC15';
         ctx.strokeStyle = '#854D0E';
-        ctx.lineWidth = 0.7;
+        ctx.lineWidth = 0.68;
         ctx.beginPath();
-        ctx.ellipse(0, 0.3, 3.3, 1.7, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 1.6, 3.1, -0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      } else if (id.includes('stroberi') || id.includes('tomat') || id.includes('cabai')) {
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath();
+        ctx.ellipse(-0.9, 1.2, 0.9, 1.8, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (id.includes('tomat') || id.includes('cabai')) {
         ctx.fillStyle = '#EF4444';
         ctx.strokeStyle = '#7F1D1D';
-        ctx.lineWidth = 0.7;
+        ctx.lineWidth = 0.68;
         ctx.beginPath();
-        ctx.arc(0, 0.3, 2.7, 0, Math.PI * 2);
+        if (id.includes('cabai')) {
+          ctx.ellipse(0, 0.2, 1.35, 2.9, 0.25, 0, Math.PI * 2);
+        } else {
+          ctx.arc(0, 0.3, 2.5, 0, Math.PI * 2);
+        }
         ctx.fill();
         ctx.stroke();
-      } else if (id.includes('mangga') || id.includes('durian')) {
-        ctx.fillStyle = id.includes('durian') ? '#CA8A04' : '#F59E0B';
-        ctx.strokeStyle = '#713F12';
+        ctx.strokeStyle = '#16A34A';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(0, -2.1);
+        ctx.lineTo(0, -3.1);
+        ctx.stroke();
+      } else if (id.includes('terong') || id.includes('talas') || id.includes('bawang_merah')) {
+        const purp = id.includes('bawang_merah') ? '#A21CAF' : '#7E22CE';
+        ctx.fillStyle = purp;
+        ctx.strokeStyle = '#3B0764';
+        ctx.lineWidth = 0.68;
+        ctx.beginPath();
+        ctx.ellipse(0, 0.2, id.includes('terong') ? 1.7 : 2.3, id.includes('terong') ? 3.1 : 2.1, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('bawang_putih')) {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = 0.68;
+        ctx.beginPath();
+        ctx.arc(0, 0.4, 2.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('padi')) {
+        ctx.fillStyle = '#EAB308';
+        ctx.strokeStyle = '#854D0E';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.roundRect(-1.5, -2.5, 3.0, 5.2, 1.1);
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('singkong') || id.includes('kacang') || id.includes('kedelai')) {
+        ctx.fillStyle = id.includes('kedelai') ? '#EAB308' : id.includes('kacang') ? '#D97706' : '#92400E';
+        ctx.strokeStyle = '#451A03';
+        ctx.lineWidth = 0.68;
+        ctx.beginPath();
+        ctx.ellipse(0, 0.2, 2.9, 1.5, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (id.includes('mangga') || id.includes('durian') || id.includes('kalabas')) {
+        ctx.fillStyle = id.includes('durian') ? '#CA8A04' : id.includes('kalabas') ? '#65A30D' : '#F59E0B';
+        ctx.strokeStyle = id.includes('kalabas') ? '#1A2E05' : '#713F12';
         ctx.lineWidth = 0.7;
         ctx.beginPath();
-        ctx.ellipse(0, 0.3, 2.8, 2.3, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(0, 0.3, 2.7, 2.3, 0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else {
-        // Golden snack bun / fruit
+        // Golden snack bun / fruit fallback
         ctx.fillStyle = '#FBBF24';
         ctx.strokeStyle = '#78350F';
         ctx.lineWidth = 0.7;
         ctx.beginPath();
-        ctx.arc(0, 0.3, 2.8, 0, Math.PI * 2);
+        ctx.arc(0, 0.3, 2.7, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#FEF3C7';
@@ -1487,6 +1725,85 @@ function drawHeldToolAtHand(
         ctx.fill();
       }
       ctx.restore();
+    }
+  } else if (kind === 'HELD_ITEM') {
+    // Passive or action hold for resources, fish, forage, crops, fruits, and consumables
+    ctx.rotate(-parentArmRot);
+    if (params.facingDir === 'DOWN') {
+      ctx.scale(-1, 1);
+    }
+    const id = (params.selectedItemId || '').toLowerCase();
+    const itemDef = ITEMS[params.selectedItemId];
+
+    if (id === 'kayu_hutan') {
+      ctx.save();
+      ctx.rotate(-0.25);
+      ctx.fillStyle = '#92400E';
+      ctx.strokeStyle = '#451A03';
+      ctx.lineWidth = 0.72;
+      ctx.beginPath();
+      ctx.roundRect(-3.8, -1.6, 7.6, 3.2, 1.1);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.ellipse(3.3, 0, 0.9, 1.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (id === 'batu_alam') {
+      ctx.fillStyle = '#94A3B8';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(-2.8, 1.6);
+      ctx.lineTo(-1.8, -2.0);
+      ctx.lineTo(1.6, -2.3);
+      ctx.lineTo(3.1, 0.9);
+      ctx.lineTo(1.2, 2.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.arc(-0.6, -0.8, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id.startsWith('rokok_')) {
+      const packColor =
+        id === 'rokok_camel'
+          ? '#EAB308'
+          : id === 'rokok_esse'
+          ? '#0284C7'
+          : id === 'rokok_mild_seven'
+          ? '#1D4ED8'
+          : '#DC2626';
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.roundRect(-2.2, -2.6, 4.4, 5.6, 0.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = packColor;
+      ctx.fillRect(-2.1, -2.5, 4.2, 2.0);
+    } else if (itemDef?.category === 'CONSUMABLE' || itemDef?.category === 'CROP' || itemDef?.category === 'FORAGE' || itemDef?.category === 'FISH') {
+      // Reuse crisp edible/consume rendering at neutral pose without cigarette ember or steam clutter
+      const neutralPose: ActionPose = {
+        ...pose,
+        consumeHold: 0,
+        consumeActionTilt: 0,
+        emberGlow: 0,
+        biteRemaining: 1,
+      };
+      const fakeConsumeParams: FarmerDrawParams = { ...params, facingDir: 'RIGHT' };
+      drawHeldToolAtHand(ctx, 'CONSUME', 0, neutralPose, fakeConsumeParams, 0);
+    } else {
+      ctx.fillStyle = itemDef?.iconColor ?? '#94A3B8';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 0.72;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
@@ -1540,12 +1857,7 @@ function drawSideSpriteFarmer(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  const sidePassiveWeapon: PlayerActionKind | null =
-    params.selectedItemId === 'weapon_sword'
-      ? 'SWORD'
-      : params.selectedItemId === 'weapon_rifle'
-      ? 'RIFLE'
-      : null;
+  const sidePassiveHeld = resolvePassiveHeldKind(params.selectedItemId);
 
   // Canonical +X-forward kinematics (positive rot swings head forward or leg backward; dirSign mirrors cleanly)
   let frontLegCanon = 0;
@@ -1563,6 +1875,8 @@ function drawSideSpriteFarmer(
     armCanon =
       actionKind === 'CONSUME'
         ? lerp(0, -1.84, pose.consumeHold) - pose.consumeActionTilt * 0.14
+        : actionKind === 'HOE'
+        ? pose.armForward * 0.68 - 0.12
         : pose.armForward * 0.65 - 0.16;
     torsoLeanCanon = pose.torsoLean * 0.48;
   } else if (isMoving) {
@@ -1573,11 +1887,18 @@ function drawSideSpriteFarmer(
     backLegCanon = s * 0.36;
     frontLegLiftY = -Math.max(0, c) * 2.2;
     backLegLiftY = -Math.max(0, -c) * 2.2;
-    armCanon = sidePassiveWeapon === 'RIFLE' ? -0.58 : s * 0.44;
+    armCanon =
+      sidePassiveHeld === 'RIFLE'
+        ? -0.58
+        : sidePassiveHeld === 'WATER' || sidePassiveHeld === 'PLANT' || sidePassiveHeld === 'HELD_ITEM'
+        ? -0.18 + s * 0.16
+        : s * 0.44;
     torsoLeanCanon = 0.055 + (1 - Math.abs(s)) * 0.018;
     bodyDropY = (1 - Math.abs(c)) * 1.25;
-  } else if (sidePassiveWeapon === 'RIFLE') {
+  } else if (sidePassiveHeld === 'RIFLE') {
     armCanon = -0.46;
+  } else if (sidePassiveHeld === 'WATER' || sidePassiveHeld === 'PLANT' || sidePassiveHeld === 'HELD_ITEM') {
+    armCanon = -0.16 - idleBreath * 0.015;
   }
 
   // Keep stance sole cleanly on y = 0 when legs spread
@@ -1644,8 +1965,8 @@ function drawSideSpriteFarmer(
   const armRot = dirSign * armCanon;
   drawRigPart(ctx, sideRig.arm, drawW, drawH, sideRig.shoulderX, sideRig.shoulderY, armRot);
 
-  // Held tool/weapon at exact rotated hand anchor
-  const activeOrPassiveKind = isActing ? actionKind : sidePassiveWeapon;
+  // Held tool/weapon/item at exact rotated hand anchor
+  const activeOrPassiveKind: HeldVisualKind | null = isActing ? actionKind : sidePassiveHeld;
   if (activeOrPassiveKind) {
     const sx = -drawW * 0.5 + sideRig.shoulderX * drawW;
     const sy = -drawH + sideRig.shoulderY * drawH;
@@ -1664,7 +1985,13 @@ function drawSideSpriteFarmer(
         : armCanon + pose.wristAngle
       : activeOrPassiveKind === 'RIFLE'
       ? -0.35
-      : 0.15;
+      : activeOrPassiveKind === 'HOE'
+      ? armCanon - 0.42
+      : activeOrPassiveKind === 'AXE' || activeOrPassiveKind === 'SCYTHE'
+      ? armCanon - 0.30
+      : activeOrPassiveKind === 'WATER' || activeOrPassiveKind === 'PLANT' || activeOrPassiveKind === 'HELD_ITEM'
+      ? 0.04
+      : armCanon + 0.15;
 
     ctx.save();
     ctx.translate(rotHx, rotHy);
@@ -1679,18 +2006,35 @@ function drawSideSpriteFarmer(
   if (
     isActing &&
     pose.slashAlpha > 0.05 &&
-    (actionKind === 'HOE' || actionKind === 'AXE' || actionKind === 'SCYTHE' || actionKind === 'SWORD')
+    (actionKind === 'HOE' ||
+      actionKind === 'AXE' ||
+      actionKind === 'SCYTHE' ||
+      actionKind === 'SWORD' ||
+      actionKind === 'STRIKE')
   ) {
     ctx.save();
     if (!sideRig.isRight) {
       ctx.scale(-1, 1);
     }
     ctx.globalAlpha = pose.slashAlpha * 0.72;
-    ctx.strokeStyle = actionKind === 'SWORD' ? '#38BDF8' : actionKind === 'SCYTHE' ? '#F8FAFC' : '#FDE047';
-    ctx.lineWidth = actionKind === 'SWORD' ? 4.2 : 3.4;
+    ctx.strokeStyle =
+      actionKind === 'SWORD'
+        ? '#38BDF8'
+        : actionKind === 'SCYTHE'
+        ? '#F8FAFC'
+        : actionKind === 'STRIKE'
+        ? '#E2E8F0'
+        : '#FDE047';
+    ctx.lineWidth = actionKind === 'SWORD' ? 4.2 : actionKind === 'STRIKE' ? 2.6 : 3.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(10, -drawH * 0.44, actionKind === 'SWORD' ? 32 : 27, -Math.PI * 0.48, Math.PI * 0.18);
+    ctx.arc(
+      actionKind === 'STRIKE' ? 14 : 10,
+      -drawH * 0.44,
+      actionKind === 'SWORD' ? 32 : actionKind === 'STRIKE' ? 19 : 27,
+      -Math.PI * 0.48,
+      Math.PI * 0.18
+    );
     ctx.stroke();
     ctx.restore();
   }
@@ -1782,22 +2126,80 @@ function drawFrontBackSpriteFarmer(
     torsoSway = s * 0.02;
   }
 
-  const passiveWeapon: PlayerActionKind | null =
-    params.selectedItemId === 'weapon_sword'
-      ? 'SWORD'
-      : params.selectedItemId === 'weapon_rifle'
-      ? 'RIFLE'
-      : null;
+  const passiveHeld = resolvePassiveHeldKind(params.selectedItemId);
 
   const leftArmInFront = isActing ? !isUp : isUp ? leftArmFwd < 0 : leftArmFwd >= 0;
   const rightArmInFront = isActing
     ? !isUp
     : isUp
     ? rightArmFwd < 0
-    : rightArmFwd >= 0 || Boolean(passiveWeapon);
+    : rightArmFwd >= 0 || Boolean(passiveHeld);
 
   const getArmTransform = (fwd: number, sideSign: number, isPrimaryActingArm: boolean) => {
     if (isActing && isPrimaryActingArm) {
+      if (actionKind === 'HOE') {
+        const p = actionProgress;
+        if (!isUp) {
+          // DOWN view: raise arm near shoulder/head then strike vertically downward onto front soil tile
+          let rot = 0.24;
+          let offY = 0;
+          let scY = 0.94;
+          if (p < 0.28) {
+            const t = easeOutCubic(p / 0.28);
+            rot = lerp(0.18, 0.56, t);
+            offY = lerp(0, -6.2, t);
+            scY = lerp(0.95, 0.74, t);
+          } else if (p < 0.52) {
+            const t = easeInOutCubic((p - 0.28) / 0.24);
+            rot = lerp(0.56, 0.24, t);
+            offY = lerp(-6.2, 1.4, t);
+            scY = lerp(0.74, 1.0, t);
+          } else if (p < 0.72) {
+            const t = (p - 0.52) / 0.20;
+            rot = lerp(0.24, 0.18, t);
+            offY = lerp(1.4, 0.5, t);
+          } else {
+            const t = easeOutCubic((p - 0.72) / 0.28);
+            rot = lerp(0.18, 0, t);
+            offY = lerp(0.5, 0, t);
+            scY = lerp(1.0, 1, t);
+          }
+          return {
+            rot,
+            offsetX: -1.8,
+            offsetY: offY,
+            scaleX: 1,
+            scaleY: scY,
+          };
+        }
+        // UP view: lift high above shoulder then reach forward/upward onto tile ahead
+        let rot = -0.35;
+        let offY = -1.5;
+        if (p < 0.28) {
+          const t = easeOutCubic(p / 0.28);
+          rot = lerp(-0.2, -1.65, t);
+          offY = lerp(0, -4.2, t);
+        } else if (p < 0.52) {
+          const t = easeInOutCubic((p - 0.28) / 0.24);
+          rot = lerp(-1.65, -2.42, t);
+          offY = lerp(-4.2, -2.8, t);
+        } else if (p < 0.72) {
+          const t = (p - 0.52) / 0.20;
+          rot = lerp(-2.42, -2.05, t);
+          offY = -2.8;
+        } else {
+          const t = easeOutCubic((p - 0.72) / 0.28);
+          rot = lerp(-2.05, 0, t);
+          offY = lerp(-2.8, 0, t);
+        }
+        return {
+          rot,
+          offsetX: 0.6,
+          offsetY: offY,
+          scaleX: 1,
+          scaleY: 0.92,
+        };
+      }
       if (actionKind === 'WATER' || actionKind === 'PLANT') {
         if (!isUp) {
           return {
@@ -1815,6 +2217,24 @@ function drawFrontBackSpriteFarmer(
           scaleX: 1,
           scaleY: 0.88,
         };
+      }
+      if (actionKind === 'STRIKE') {
+        const thrust = Math.max(0, -pose.armForward / 1.62);
+        return isUp
+          ? {
+              rot: -0.35 - thrust * 0.45,
+              offsetX: 0.4,
+              offsetY: -thrust * 2.5,
+              scaleX: 1,
+              scaleY: 1 - thrust * 0.16,
+            }
+          : {
+              rot: 0.22 * thrust,
+              offsetX: -1.2 * thrust,
+              offsetY: thrust * 1.4,
+              scaleX: 1,
+              scaleY: 1 - thrust * 0.12,
+            };
       }
       if (actionKind === 'CONSUME') {
         const hold = pose.consumeHold;
@@ -1877,7 +2297,65 @@ function drawFrontBackSpriteFarmer(
 
   const lArmTx = getArmTransform(leftArmFwd, -1, false);
   const rArmTx = getArmTransform(rightArmFwd, 1, true);
-  const activeOrPassiveKind = isActing ? actionKind : passiveWeapon;
+  const activeOrPassiveKind: HeldVisualKind | null = isActing ? actionKind : passiveHeld;
+
+  const drawFrontBackToolAtRightHand = () => {
+    if (!activeOrPassiveKind) return;
+    const sx = -drawW * 0.5 + fbRig.rightShoulderX * drawW + rArmTx.offsetX;
+    const sy = -drawH + fbRig.shoulderY * drawH + rArmTx.offsetY;
+    const hx = -drawW * 0.5 + fbRig.rightHandX * drawW + rArmTx.offsetX;
+    const hy = -drawH + fbRig.handY * drawH + rArmTx.offsetY;
+    const dx = (hx - sx) * rArmTx.scaleX;
+    const dy = (hy - sy) * rArmTx.scaleY;
+    const cosA = Math.cos(rArmTx.rot);
+    const sinA = Math.sin(rArmTx.rot);
+    const rotHx = sx + dx * cosA - dy * sinA;
+    const rotHy = sy + dx * sinA + dy * cosA;
+
+    let weaponWrist = 0.05;
+    if (isActing) {
+      if (actionKind === 'WATER' || actionKind === 'PLANT' || actionKind === 'CONSUME') {
+        weaponWrist = pose.wristAngle;
+      } else if (actionKind === 'HOE') {
+        const p = actionProgress;
+        if (!isUp) {
+          // DOWN view: swing hoe blade from raised overhead down into the soil tile in front of player's feet
+          if (p < 0.28) weaponWrist = lerp(0.32, 2.38, easeOutCubic(p / 0.28));
+          else if (p < 0.52) weaponWrist = lerp(2.38, 0.34, easeInOutCubic((p - 0.28) / 0.24));
+          else if (p < 0.72) weaponWrist = lerp(0.34, 0.22, (p - 0.52) / 0.20);
+          else weaponWrist = lerp(0.22, 0.30, easeOutCubic((p - 0.72) / 0.28));
+        } else {
+          // UP view: cock back-right then sweep over-center into soil ahead of player
+          if (p < 0.28) weaponWrist = lerp(-0.35, -1.9, easeOutCubic(p / 0.28));
+          else if (p < 0.52) weaponWrist = lerp(-1.9, -3.55, easeInOutCubic((p - 0.28) / 0.24));
+          else if (p < 0.72) weaponWrist = lerp(-3.55, -3.15, (p - 0.52) / 0.20);
+          else weaponWrist = lerp(-3.15, -0.35, easeOutCubic((p - 0.72) / 0.28));
+        }
+      } else {
+        weaponWrist = rArmTx.rot + pose.wristAngle;
+      }
+    } else if (activeOrPassiveKind === 'RIFLE') {
+      weaponWrist = -0.35;
+    } else if (activeOrPassiveKind === 'HOE') {
+      weaponWrist = rArmTx.rot + (isUp ? -0.35 : 0.28);
+    } else if (activeOrPassiveKind === 'AXE' || activeOrPassiveKind === 'SCYTHE') {
+      weaponWrist = rArmTx.rot + (isUp ? -0.25 : 0.22);
+    } else if (
+      activeOrPassiveKind === 'WATER' ||
+      activeOrPassiveKind === 'PLANT' ||
+      activeOrPassiveKind === 'HELD_ITEM'
+    ) {
+      weaponWrist = 0.04;
+    } else {
+      weaponWrist = 0.1;
+    }
+
+    ctx.save();
+    ctx.translate(rotHx, rotHy);
+    ctx.scale(1.45, 1.45);
+    drawHeldToolAtHand(ctx, activeOrPassiveKind, weaponWrist, pose, params, torsoSway);
+    ctx.restore();
+  };
 
   ctx.translate(weightShiftX, bodyDropY);
 
@@ -1918,22 +2396,8 @@ function drawFrontBackSpriteFarmer(
       rArmTx.scaleX,
       rArmTx.scaleY
     );
-    if (isUp && activeOrPassiveKind === 'CONSUME') {
-      const sx = -drawW * 0.5 + fbRig.rightShoulderX * drawW + rArmTx.offsetX;
-      const sy = -drawH + fbRig.shoulderY * drawH + rArmTx.offsetY;
-      const hx = -drawW * 0.5 + fbRig.rightHandX * drawW + rArmTx.offsetX;
-      const hy = -drawH + fbRig.handY * drawH + rArmTx.offsetY;
-      const dx = (hx - sx) * rArmTx.scaleX;
-      const dy = (hy - sy) * rArmTx.scaleY;
-      const cosA = Math.cos(rArmTx.rot);
-      const sinA = Math.sin(rArmTx.rot);
-      const rotHx = sx + dx * cosA - dy * sinA;
-      const rotHy = sy + dx * sinA + dy * cosA;
-      ctx.save();
-      ctx.translate(rotHx, rotHy);
-      ctx.scale(1.42, 1.42);
-      drawHeldToolAtHand(ctx, activeOrPassiveKind, pose.wristAngle, pose, params, torsoSway);
-      ctx.restore();
+    if (isUp) {
+      drawFrontBackToolAtRightHand();
     }
   }
   ctx.restore();
@@ -2039,57 +2503,41 @@ function drawFrontBackSpriteFarmer(
     );
   }
 
-  if (activeOrPassiveKind && !(isUp && activeOrPassiveKind === 'CONSUME')) {
-    const sx = -drawW * 0.5 + fbRig.rightShoulderX * drawW + rArmTx.offsetX;
-    const sy = -drawH + fbRig.shoulderY * drawH + rArmTx.offsetY;
-    const hx = -drawW * 0.5 + fbRig.rightHandX * drawW + rArmTx.offsetX;
-    const hy = -drawH + fbRig.handY * drawH + rArmTx.offsetY;
-    const dx = (hx - sx) * rArmTx.scaleX;
-    const dy = (hy - sy) * rArmTx.scaleY;
-    const cosA = Math.cos(rArmTx.rot);
-    const sinA = Math.sin(rArmTx.rot);
-    const rotHx = sx + dx * cosA - dy * sinA;
-    const rotHy = sy + dx * sinA + dy * cosA;
-    const weaponWrist = isActing
-      ? actionKind === 'WATER' || actionKind === 'PLANT' || actionKind === 'CONSUME'
-        ? pose.wristAngle
-        : rArmTx.rot + pose.wristAngle
-      : activeOrPassiveKind === 'RIFLE'
-      ? -0.35
-      : 0.1;
+  if (activeOrPassiveKind && (rightArmInFront || !isUp)) {
+    drawFrontBackToolAtRightHand();
+  }
 
+  if (
+    isActing &&
+    pose.slashAlpha > 0.05 &&
+    (actionKind === 'HOE' ||
+      actionKind === 'AXE' ||
+      actionKind === 'SCYTHE' ||
+      actionKind === 'SWORD' ||
+      actionKind === 'STRIKE')
+  ) {
     ctx.save();
-    ctx.translate(rotHx, rotHy);
-    ctx.scale(1.45, 1.45);
-    drawHeldToolAtHand(ctx, activeOrPassiveKind, weaponWrist, pose, params, torsoSway);
-    ctx.restore();
-
-    if (
-      isActing &&
-      pose.slashAlpha > 0.05 &&
-      (actionKind === 'HOE' || actionKind === 'AXE' || actionKind === 'SCYTHE' || actionKind === 'SWORD')
-    ) {
-      ctx.save();
-      ctx.globalAlpha = pose.slashAlpha * 0.78;
-      ctx.strokeStyle =
-        actionKind === 'SWORD'
-          ? '#38BDF8'
-          : actionKind === 'SCYTHE'
-          ? '#F8FAFC'
-          : actionKind === 'HOE'
-          ? '#FBBF24'
-          : '#FDE047';
-      ctx.lineWidth = actionKind === 'SWORD' ? 4.4 : 3.8;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      if (isUp) {
-        ctx.arc(0, -drawH * 0.56, actionKind === 'SWORD' ? 30 : 25, Math.PI * 1.15, Math.PI * 1.85);
-      } else {
-        ctx.arc(2, -drawH * 0.32, actionKind === 'SWORD' ? 32 : 27, Math.PI * 0.14, Math.PI * 0.86);
-      }
-      ctx.stroke();
-      ctx.restore();
+    ctx.globalAlpha = pose.slashAlpha * 0.78;
+    ctx.strokeStyle =
+      actionKind === 'SWORD'
+        ? '#38BDF8'
+        : actionKind === 'SCYTHE'
+        ? '#F8FAFC'
+        : actionKind === 'STRIKE'
+        ? '#E2E8F0'
+        : actionKind === 'HOE'
+        ? '#FBBF24'
+        : '#FDE047';
+    ctx.lineWidth = actionKind === 'SWORD' ? 4.4 : actionKind === 'STRIKE' ? 2.8 : 3.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (isUp) {
+      ctx.arc(0, -drawH * 0.56, actionKind === 'SWORD' ? 30 : actionKind === 'STRIKE' ? 18 : 25, Math.PI * 1.15, Math.PI * 1.85);
+    } else {
+      ctx.arc(2, -drawH * 0.32, actionKind === 'SWORD' ? 32 : actionKind === 'STRIKE' ? 20 : 27, Math.PI * 0.14, Math.PI * 0.86);
     }
+    ctx.stroke();
+    ctx.restore();
   }
 
   ctx.restore();

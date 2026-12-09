@@ -4,9 +4,11 @@ import {
   ArrowRight,
   Award,
   BedDouble,
+  BookOpen,
   Bot,
   Calendar,
   Check,
+  ChevronRight,
   Clock,
   Cloud,
   Coins,
@@ -58,11 +60,13 @@ interface PauseModalProps {
   onToggleMute: () => void;
   onRedeemCode: (rawCode: string) => { ok: boolean; message: string };
   onResume: () => void;
-  onSaveToSlot: (slotId: SaveSlotId) => void;
+  onSaveToSlot: (slotId: SaveSlotId) => Promise<void> | void;
   onLoadSlot: (slotId: SaveSlotId) => void;
+  onLoadCloudSlot: (slotId: SaveSlotId) => Promise<void> | void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
   onExportSlot: (slotId: SaveSlotId) => void;
   onImportSlot: (slotId: SaveSlotId, file: File) => void;
+  onOpenEncyclopedia: () => void;
   onExitToTitle: () => void;
 }
 
@@ -83,9 +87,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onSaveToSlot,
   onLoadSlot,
+  onLoadCloudSlot,
   onDeleteSlot,
   onExportSlot,
   onImportSlot,
+  onOpenEncyclopedia,
   onExitToTitle,
 }) => {
   const {
@@ -95,16 +101,21 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     syncMessage,
     authError,
     cloudWritePaused,
+    cloudSlots,
     login,
     logout,
     clearAuthError,
     triggerSync,
+    saveLocalSlotToCloud,
   } = useAuth();
   const [view, setView] = useState<'MAIN' | 'MUSIC' | 'VOLUME' | 'CODE' | 'SAVE'>('MAIN');
   const [codeInput, setCodeInput] = useState<string>('');
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [confirmOverwriteSlot, setConfirmOverwriteSlot] = useState<SaveSlotId | null>(null);
   const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<SaveSlotId | null>(null);
+  const [savingSlotId, setSavingSlotId] = useState<SaveSlotId | null>(null);
+  const [uploadingSlotId, setUploadingSlotId] = useState<SaveSlotId | null>(null);
+  const [loadingCloudSlotId, setLoadingCloudSlotId] = useState<SaveSlotId | null>(null);
   const saveFileInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   const volumePct = Math.round(volume * 100);
@@ -130,8 +141,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       <div className="animate-modal-pop w-full max-w-md bg-stone-900 border border-stone-700 rounded-2xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         {view === 'MAIN' && (
           <>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-2xl font-bold text-stone-100">Permainan Dijeda</h2>
+            <div className="text-left space-y-0.5">
+              <h2 className="font-display text-2xl font-bold text-stone-100 leading-tight">
+                Permainan Dijeda
+              </h2>
+              <p className="text-xs text-stone-400 truncate">
+                {playerName || 'Petani'} · {farmName || 'Kebun Nusantara'}
+              </p>
             </div>
 
             {/* Google Cloud Account Card */}
@@ -229,70 +245,133 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               )}
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <button
+                type="button"
                 onClick={onResume}
-                className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Lanjutkan</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Play className="w-4 h-4 fill-current shrink-0" />
+                  <span className="whitespace-nowrap truncate">Lanjutkan</span>
+                </span>
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-stone-950/75 whitespace-nowrap shrink-0">
+                  <span>Kembali main</span>
+                  <ChevronRight className="w-4 h-4" />
+                </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setView('MUSIC')}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-2">
-                  <Music className="w-4 h-4 text-emerald-400" />
-                  <span>Musik</span>
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  <Music className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="whitespace-nowrap">Musik</span>
                 </span>
-                <span className="text-xs font-medium text-stone-400">
-                  {activeTrackMeta.label} · {activeTrackMeta.title}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-medium text-stone-400 truncate">
+                    {activeTrackMeta.label} · {activeTrackMeta.title}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
                 </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setView('VOLUME')}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <Volume2 className="w-4 h-4 text-sky-400" />
-                <span>Pengaturan Volume</span>
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  {muted || volumePct === 0 ? (
+                    <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-sky-400 shrink-0" />
+                  )}
+                  <span className="whitespace-nowrap">Pengaturan Volume</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-medium text-stone-400 tabular-nums whitespace-nowrap">
+                    {muted ? 'Bisukan' : `SFX ${volumePct}% · Musik ${musicPct}%`}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
+                </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setCodeFeedback(null);
                   setView('CODE');
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <KeyRound className="w-4 h-4 text-amber-400" />
-                <span>Masukkan Kode</span>
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  <KeyRound className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="whitespace-nowrap">Masukkan Kode</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-medium text-stone-400 whitespace-nowrap">
+                    Klaim hadiah
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
+                </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setConfirmOverwriteSlot(null);
                   setConfirmDeleteSlot(null);
                   setView('SAVE');
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-2">
-                  <Save className="w-4 h-4 text-emerald-400" />
-                  <span>Simpan Progres (3 Slot)</span>
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  <Save className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="whitespace-nowrap">Simpan Progres (3 Slot)</span>
                 </span>
-                <span className="text-xs font-medium text-amber-300">
-                  Slot {activeSlot}
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-medium text-amber-300 tabular-nums whitespace-nowrap">
+                    Slot {activeSlot}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
                 </span>
               </button>
 
               <button
-                onClick={onExitToTitle}
-                className="w-full py-2.5 px-4 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                type="button"
+                onClick={onOpenEncyclopedia}
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>Kembali ke Layar Judul</span>
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="whitespace-nowrap">Ensiklopedia</span>
+                </span>
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-medium text-stone-400 truncate">
+                    Warga, Jadwal &amp; Item
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onExitToTitle}
+                className="w-full py-2.5 px-4 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-stone-300 font-semibold text-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0 shrink-0">
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span className="whitespace-nowrap">Kembali ke Layar Judul</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-medium text-stone-500 whitespace-nowrap">
+                    Menu utama
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-stone-500 shrink-0" />
+                </span>
               </button>
             </div>
           </>
@@ -575,7 +654,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   <h2 className="font-display text-lg font-bold text-stone-100">Slot Simpanan</h2>
                   <p className="text-xs text-stone-400 flex items-center gap-1">
                     <HardDrive className="w-3 h-3 text-emerald-400" />
-                    <span>Tersimpan di perangkat ini (maks. 3 slot)</span>
+                    <span>Perangkat &amp; Cloud Google (maks. 3 slot)</span>
                   </p>
                 </div>
               </div>
@@ -587,14 +666,79 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               </button>
             </div>
 
+            {/* Cloud Status Bar in Save Menu */}
+            <div className="rounded-xl bg-stone-950/90 border border-stone-800 px-3 py-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-stone-300 min-w-0">
+                  <Cloud
+                    className={`w-4 h-4 shrink-0 ${
+                      !user
+                        ? 'text-stone-500'
+                        : syncing
+                        ? 'text-amber-300'
+                        : cloudWritePaused
+                        ? 'text-sky-400'
+                        : 'text-emerald-400'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {user
+                      ? `${user.displayName || user.email} · ${
+                          syncing ? 'Menyinkronkan...' : cloudWritePaused ? 'Mode Baca' : 'Cloud Aktif'
+                        }`
+                      : 'Masuk Google untuk simpan & muat Cloud'}
+                  </span>
+                </div>
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSync();
+                    }}
+                    disabled={syncing}
+                    className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+                    <span>{syncing ? 'Sync...' : 'Sinkronkan'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void login();
+                    }}
+                    disabled={loading}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {loading ? 'Menghubungkan...' : 'Masuk Google'}
+                  </button>
+                )}
+              </div>
+              {syncMessage && !authError && (
+                <p className="text-[11px] text-amber-300 leading-relaxed">{syncMessage}</p>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => onSaveToSlot(activeSlot)}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              disabled={savingSlotId !== null}
+              onClick={async () => {
+                setSavingSlotId(activeSlot);
+                try {
+                  await onSaveToSlot(activeSlot);
+                } finally {
+                  setSavingSlotId(null);
+                }
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-start text-left gap-3 cursor-pointer disabled:opacity-60"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span className="truncate">
-                Simpan Cepat ({formatSaveFileDisplayName(playerName, farmName)} · Slot {activeSlot})
+                {savingSlotId === activeSlot
+                  ? `Menyimpan Slot ${activeSlot}...`
+                  : `Simpan Cepat (${formatSaveFileDisplayName(playerName, farmName)} · Slot ${activeSlot}${
+                      user ? ' + Cloud' : ''
+                    })`}
               </span>
             </button>
 
@@ -603,6 +747,32 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 const isCurrent = slot.slotId === activeSlot;
                 const isConfirmOverwrite = confirmOverwriteSlot === slot.slotId;
                 const isConfirmDelete = confirmDeleteSlot === slot.slotId;
+                const cloudMeta = cloudSlots[slot.slotId];
+                const hasCloudSave = Boolean(user && cloudMeta?.exists);
+                const isCloudOnly = !slot.exists && hasCloudSave;
+                const displaySummary = slot.exists ? slot : isCloudOnly ? cloudMeta : null;
+                const cloudTimestampDiffers = Boolean(
+                  slot.exists &&
+                    hasCloudSave &&
+                    cloudMeta.savedAt &&
+                    (!slot.savedAt || cloudMeta.savedAt !== slot.savedAt)
+                );
+                const cloudIsNewer = Boolean(
+                  slot.exists &&
+                    hasCloudSave &&
+                    cloudMeta.savedAt &&
+                    (!slot.savedAt || cloudMeta.savedAt > slot.savedAt)
+                );
+                const localCanUploadToCloud = Boolean(
+                  slot.exists &&
+                    user &&
+                    (!hasCloudSave ||
+                      (slot.savedAt && (!cloudMeta?.savedAt || slot.savedAt > cloudMeta.savedAt)))
+                );
+                const isBusySlot =
+                  savingSlotId === slot.slotId ||
+                  uploadingSlotId === slot.slotId ||
+                  loadingCloudSlotId === slot.slotId;
 
                 return (
                   <div
@@ -610,6 +780,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     className={`rounded-xl border p-3 space-y-2.5 ${
                       isCurrent
                         ? 'bg-stone-950 border-amber-500/50'
+                        : isCloudOnly
+                        ? 'bg-stone-950/90 border-sky-500/45'
                         : 'bg-stone-950/75 border-stone-800'
                     }`}
                   >
@@ -618,9 +790,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <span className="font-display font-bold text-sm text-stone-100 shrink-0">
                           Slot {slot.slotId}
                         </span>
-                        {slot.exists && slot.saveDisplayName && (
+                        {displaySummary && displaySummary.saveDisplayName && (
                           <span className="text-xs font-mono font-bold text-amber-300 truncate">
-                            · {slot.saveDisplayName}
+                            · {displaySummary.saveDisplayName}
                           </span>
                         )}
                         {isCurrent && (
@@ -628,36 +800,68 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                             Slot Aktif
                           </span>
                         )}
-                        {!slot.exists && (
+                        {isCloudOnly && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                            Di Cloud
+                          </span>
+                        )}
+                        {!displaySummary && (
                           <span className="text-[11px] px-2 py-0.5 rounded bg-stone-800 text-stone-400">
                             Kosong
                           </span>
                         )}
                       </div>
-                      {slot.exists && (
+                      {displaySummary && (
                         <span className="text-[11px] font-mono-num text-emerald-300 font-semibold shrink-0">
-                          Lv.{slot.level ?? 1}
+                          Lv.{displaySummary.level ?? 1}
                         </span>
                       )}
                     </div>
 
-                    {slot.exists ? (
+                    {displaySummary ? (
                       <div className="space-y-1 text-xs text-stone-300">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3.5 h-3.5 text-amber-400" />
                             <span>
-                              Th {slot.year} · {slot.seasonLabel} Hr {slot.dayInSeason}
+                              Th {displaySummary.year ?? 1} · {displaySummary.seasonLabel ?? 'Mareng (Semi)'}{' '}
+                              Hr {displaySummary.dayInSeason ?? 1}
                             </span>
                           </span>
                           <span className="flex items-center gap-1 font-mono-num text-amber-300 font-semibold">
                             <Coins className="w-3.5 h-3.5" />
-                            <span>{(slot.gold ?? 0).toLocaleString('id-ID')} EG</span>
+                            <span>{(displaySummary.gold ?? 0).toLocaleString('id-ID')} EG</span>
                           </span>
                         </div>
-                        <div className="text-[11px] text-stone-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-stone-500" />
-                          <span>{formatSaveTimestamp(slot.savedAt)}</span>
+                        <div className="text-[11px] text-stone-400 flex flex-wrap items-center justify-between gap-2">
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-stone-500" />
+                            <span>{formatSaveTimestamp(displaySummary.savedAt)}</span>
+                          </span>
+                          {user && (
+                            <span
+                              className={`flex items-center gap-1 font-medium ${
+                                isCloudOnly || cloudIsNewer
+                                  ? 'text-sky-300'
+                                  : !hasCloudSave || cloudTimestampDiffers
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-400'
+                              }`}
+                            >
+                              <Cloud className="w-3 h-3" />
+                              <span>
+                                {isCloudOnly
+                                  ? 'Di Cloud Google'
+                                  : !hasCloudSave
+                                  ? 'Belum di Cloud'
+                                  : cloudIsNewer
+                                  ? 'Cloud Lebih Baru'
+                                  : cloudTimestampDiffers
+                                  ? 'Lokal Lebih Baru'
+                                  : 'Cloud Tersimpan'}
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -685,9 +889,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               setConfirmOverwriteSlot(null);
-                              onSaveToSlot(slot.slotId);
+                              setSavingSlotId(slot.slotId);
+                              try {
+                                await onSaveToSlot(slot.slotId);
+                              } finally {
+                                setSavingSlotId(null);
+                              }
                             }}
                             className="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer"
                           >
@@ -725,18 +934,72 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => {
-                              if (slot.exists && !isCurrent) {
+                            disabled={isBusySlot || syncing}
+                            onClick={async () => {
+                              if ((slot.exists || isCloudOnly) && !isCurrent) {
                                 setConfirmOverwriteSlot(slot.slotId);
                               } else {
-                                onSaveToSlot(slot.slotId);
+                                setSavingSlotId(slot.slotId);
+                                try {
+                                  await onSaveToSlot(slot.slotId);
+                                } finally {
+                                  setSavingSlotId(null);
+                                }
                               }
                             }}
-                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <Save className="w-3.5 h-3.5" />
-                            <span>Simpan di Slot {slot.slotId}</span>
+                            <span>
+                              {savingSlotId === slot.slotId
+                                ? 'Menyimpan...'
+                                : `Simpan Slot ${slot.slotId}`}
+                            </span>
                           </button>
+
+                          {localCanUploadToCloud && (
+                            <button
+                              type="button"
+                              disabled={isBusySlot || syncing}
+                              onClick={async () => {
+                                setUploadingSlotId(slot.slotId);
+                                try {
+                                  await saveLocalSlotToCloud(slot.slotId);
+                                } finally {
+                                  setUploadingSlotId(null);
+                                }
+                              }}
+                              title="Simpan file slot ini ke Cloud Google"
+                              className="py-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Cloud className="w-3.5 h-3.5" />
+                              <span>
+                                {uploadingSlotId === slot.slotId ? 'Mengunggah...' : 'Simpan Cloud'}
+                              </span>
+                            </button>
+                          )}
+
+                          {hasCloudSave && (
+                            <button
+                              type="button"
+                              disabled={isBusySlot || syncing}
+                              onClick={async () => {
+                                setLoadingCloudSlotId(slot.slotId);
+                                try {
+                                  await onLoadCloudSlot(slot.slotId);
+                                } finally {
+                                  setLoadingCloudSlotId(null);
+                                }
+                              }}
+                              title="Muat file simpanan dari Cloud Google"
+                              className="py-1.5 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Cloud className="w-3.5 h-3.5" />
+                              <span>
+                                {loadingCloudSlotId === slot.slotId ? 'Memuat...' : 'Muat Cloud'}
+                              </span>
+                            </button>
+                          )}
 
                           {slot.exists && !isCurrent && (
                             <button
@@ -771,7 +1034,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                             <Upload className="w-3.5 h-3.5" />
                           </button>
 
-                          {slot.exists && !isCurrent && (
+                          {(slot.exists || isCloudOnly) && !isCurrent && (
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteSlot(slot.slotId)}

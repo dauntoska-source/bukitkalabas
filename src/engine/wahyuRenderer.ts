@@ -1,26 +1,26 @@
 import { DAYS_PER_SEASON, SEASON_ORDER } from '../data/cropsAndItems';
 import { SceneId, Season, WorldObject } from '../types/game';
-import { TAMBAK_MINA_JAYA_LAYOUT, TILE_SIZE } from './maps';
+import { TILE_SIZE } from './maps';
 import { DynamicCollider, stepNpcTowardTarget } from './collision';
 import { findNearestWalkableTile, Waypoint } from './pathfinding';
 import type { FacingDir } from './renderer';
 
 export const WAHYU_SPRITE_URL = '/assets/aistudio/pak_wahyu_1_0bcd4e27.png';
-export const WAHYU_SHEET_URL = '/assets/aistudio/pak_wahyu_3_03671875.png';
-export const WAHYU_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact 1:1 match with Player, Vidia & Nidya
+const WAHYU_SHEET_URL = '/assets/aistudio/pak_wahyu_3_03671875.png';
+const WAHYU_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact 1:1 match with Player, Vidia & Nidya
 
-export const WAHYU_TIME_MORNING_START = 360; // 06:00 keluar rumah Tambak Mina Jaya
-export const WAHYU_TIME_BEACH_START = 540; // 09:00 patroli pantai barat, muara, hingga dermaga
-export const WAHYU_TIME_AFTERNOON_START = 720; // 12:00 ke Hutan Timur (hari ke-3/6/9...) atau patroli tambak siang
-export const WAHYU_TIME_FOREST_RETURN_START = 920; // 15:20 mulai jalan pulang dari Hutan ke Area 3A
-export const WAHYU_TIME_EVENING_START = 960; // 16:00 beres-beres jaring & perahu di halaman/dermaga Tambak Mina Jaya
-export const WAHYU_TIME_RETURN_DOOR = 1072; // 17:52 melangkah ke depan pintu rumah Tambak Mina Jaya
-export const WAHYU_TIME_INDOORS = 1080; // 18:00 masuk ke dalam rumah untuk istirahat hingga 06:00
+const WAHYU_TIME_MORNING_START = 360; // 06:00 keluar rumah Tambak Mina Jaya
+const WAHYU_TIME_BEACH_START = 540; // 09:00 patroli pantai barat, muara, hingga dermaga
+const WAHYU_TIME_AFTERNOON_START = 720; // 12:00 ke Hutan Timur (hari ke-3/6/9...) atau patroli tambak siang
+const WAHYU_TIME_FOREST_RETURN_START = 920; // 15:20 mulai jalan pulang dari Hutan ke Area 3A
+const WAHYU_TIME_EVENING_START = 960; // 16:00 beres-beres jaring & perahu di halaman/dermaga Tambak Mina Jaya
+const WAHYU_TIME_RETURN_DOOR = 1072; // 17:52 melangkah ke depan pintu rumah Tambak Mina Jaya
+const WAHYU_TIME_INDOORS = 1080; // 18:00 masuk ke dalam rumah untuk istirahat hingga 06:00
 
-export const WAHYU_HOME_POS = { x: 81.5, y: 6.85 };
-export const WAHYU_DOOR_POS = { x: 81.5, y: 6.15 };
+const WAHYU_HOME_POS = { x: 81.5, y: 6.85 };
+const WAHYU_DOOR_POS = { x: 81.5, y: 6.15 };
 
-export type WahyuPhaseKind =
+type WahyuPhaseKind =
   | 'INDOORS'
   | 'TAMBAK_PATROL'
   | 'BEACH_PATROL'
@@ -121,12 +121,12 @@ const EVENING_YARD_WAYPOINTS: PatrolWaypoint[] = [
   { x: 81.5, y: 6.85, face: 'DOWN', pauseSec: 2.6 },
 ];
 
-export function getTotalDayNumber(year: number, season: Season, dayInSeason: number): number {
+function getTotalDayNumber(year: number, season: Season, dayInSeason: number): number {
   const seasonIdx = Math.max(0, SEASON_ORDER.indexOf(season));
   return Math.max(1, (Math.max(1, year) - 1) * SEASON_ORDER.length * DAYS_PER_SEASON + seasonIdx * DAYS_PER_SEASON + dayInSeason);
 }
 
-export function isWahyuForestDay(year: number, season: Season, dayInSeason: number): boolean {
+function isWahyuForestDay(year: number, season: Season, dayInSeason: number): boolean {
   return getTotalDayNumber(year, season, dayInSeason) % 3 === 0;
 }
 
@@ -1782,11 +1782,4 @@ export function drawWahyuCharacter(ctx: CanvasRenderingContext2D, params: WahyuD
   ctx.restore();
 
   ctx.restore();
-}
-
-export function getWahyuYardFallbackPos() {
-  return {
-    x: TAMBAK_MINA_JAYA_LAYOUT.wahyuPos.x,
-    y: TAMBAK_MINA_JAYA_LAYOUT.wahyuPos.y,
-  };
 }

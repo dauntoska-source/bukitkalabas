@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Fence, Home, MapPin, Sprout, UserCheck, X } from 'lucide-react';
+import { PAK_SENO_SPRITE_URL } from '../engine/senoRanch';
 
 interface SenoModalProps {
   playerName?: string;
@@ -40,6 +41,8 @@ export const SenoModal: React.FC<SenoModalProps> = ({
   greeting,
   onClose,
 }) => {
+  const [portraitFailed, setPortraitFailed] = useState(false);
+
   return (
     <div
       className="fixed inset-0 z-40 bg-stone-950/80 flex items-center justify-center p-3 sm:p-6"
@@ -52,8 +55,18 @@ export const SenoModal: React.FC<SenoModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 bg-stone-950 border-b border-stone-800">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-b from-amber-200/20 to-amber-900/30 border border-amber-500/45 shrink-0 flex items-center justify-center">
-              <Home className="w-6 h-6 text-amber-300" />
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-b from-amber-200/20 to-amber-900/30 border border-amber-500/45 overflow-hidden shrink-0 flex items-center justify-center">
+              {!portraitFailed ? (
+                <img
+                  src={PAK_SENO_SPRITE_URL}
+                  alt="Pak Seno"
+                  referrerPolicy="no-referrer"
+                  onError={() => setPortraitFailed(true)}
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <Home className="w-6 h-6 text-amber-300" />
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">

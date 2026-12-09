@@ -17,13 +17,19 @@ import {
   parseAuthError,
 } from './firebase';
 import {
+  buildCloudSlotMetadata,
   CloudSlotMetadata,
   createEmptyCloudSlots,
   downloadSlotFromCloud,
   syncAllSlotsWithCloud,
   syncUserProfile,
+  uploadSlotToCloud,
 } from './cloudSync';
-import { SaveSlotId } from './saveStorage';
+import {
+  readRawSaveSlot,
+  SaveSlotId,
+  writeStoredSavePayload,
+} from './saveStorage';
 
 interface AuthContextValue {
   user: User | null;
@@ -39,6 +45,7 @@ interface AuthContextValue {
   clearAuthError: () => void;
   triggerSync: () => Promise<void>;
   restoreSlotFromCloud: (slotId: SaveSlotId) => Promise<boolean>;
+  saveLocalSlotToCloud: (slotId: SaveSlotId) => Promise<boolean>;
   updateCloudSlotState: (slotId: SaveSlotId, meta: CloudSlotMetadata) => void;
 }
 
@@ -77,7 +84,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const runSync = useCallback(
-    async (activeUser: User, options?: { forceRetryWrites?: boolean }): Promise<void> => {
+    async (
+      activeUser: User,
+      options?: { forceRetryWrites?: boolean; forceRefresh?: boolean }
+    ): Promise<void> => {
       if (inFlightSyncRef.current && inFlightSyncRef.current.uid === activeUser.uid) {
         return inFlightSyncRef.current.promise;
       }
@@ -98,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         } catch (err) {
           console.warn('Notice during cloud sync:', err);
           setCloudWritePaused(isFirestoreWritePaused());
-          showTimedMessage('Sinkronisasi slot selesai.');
+          showTimedMessage('Gagal menyinkronkan slot dengan Cloud Google. Coba lagi.');
         } finally {
           setSyncing(false);
           if (inFlightSyncRef.current?.uid === activeUser.uid) {
@@ -171,7 +181,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const loggedInUser = await loginWithGoogle();
       setUser(loggedInUser);
       setAuthError(null);
-      await runSync(loggedInUser);
+      await runSync(loggedInUser, { forceRetryWrites: true, forceRefresh: true });
     } catch (err) {
       console.error('Login error:', err);
       const parsed = parseAuthError(err);
@@ -198,25 +208,95 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const triggerSync = async () => {
     if (!user) return;
-    await runSync(user, { forceRetryWrites: true });
+    await runSync(user, { forceRetryWrites: true, forceRefresh: true });
   };
 
   const restoreSlotFromCloud = useCallback(
     async (slotId: SaveSlotId): Promise<boolean> => {
-      if (!user) return false;
+      if (!user) {
+        showTimedMessage('Silakan masuk Google terlebih dahulu untuk memuat dari Cloud.');
+        return false;
+      }
       try {
         setSyncing(true);
-        const ok = await downloadSlotFromCloud(user.uid, slotId);
-        if (ok) {
+        const res = await downloadSlotFromCloud(user.uid, slotId);
+        if (res.ok) {
+          const restoredRaw = readRawSaveSlot(slotId);
+          if (restoredRaw) {
+            const resolvedAt =
+              typeof res.savedAt === 'number' && Number.isFinite(res.savedAt)
+                ? res.savedAt
+                : typeof restoredRaw.savedAt === 'number'
+                ? restoredRaw.savedAt
+                : Date.now();
+            setCloudSlots((prev) => ({
+              ...prev,
+              [slotId]: buildCloudSlotMetadata(slotId, restoredRaw, resolvedAt),
+            }));
+          }
           setSyncVersion((v) => v + 1);
-          showTimedMessage(`Simpanan Slot ${slotId} dimuat dari Cloud Google.`);
-        } else {
-          showTimedMessage(`Slot ${slotId} belum memiliki simpanan di Cloud.`);
+          showTimedMessage(`Simpanan Slot ${slotId} berhasil dimuat dari Cloud Google.`);
+          return true;
         }
-        return ok;
+        showTimedMessage(res.errorMessage || `Slot ${slotId} belum memiliki simpanan di Cloud.`);
+        return false;
       } catch (err) {
         console.error('Failed to restore slot from cloud:', err);
-        showTimedMessage(`Gagal memuat Slot ${slotId} dari Cloud.`);
+        showTimedMessage(`Gagal memuat Slot ${slotId} dari Cloud Google.`);
+        return false;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [showTimedMessage, user]
+  );
+
+  const saveLocalSlotToCloud = useCallback(
+    async (slotId: SaveSlotId): Promise<boolean> => {
+      if (!user) {
+        showTimedMessage('Silakan masuk Google terlebih dahulu untuk menyimpan ke Cloud.');
+        return false;
+      }
+      const localRaw = readRawSaveSlot(slotId);
+      if (!localRaw) {
+        showTimedMessage(`Slot ${slotId} belum memiliki data di perangkat ini.`);
+        return false;
+      }
+      try {
+        setSyncing(true);
+        const savedAt =
+          typeof localRaw.savedAt === 'number' && Number.isFinite(localRaw.savedAt)
+            ? localRaw.savedAt
+            : Date.now();
+        const res = await uploadSlotToCloud(
+          user.uid,
+          slotId,
+          { ...localRaw, savedAt },
+          { forceRetryWrites: true }
+        );
+        setCloudWritePaused(isFirestoreWritePaused());
+        if (res.firestoreOk) {
+          writeStoredSavePayload(slotId, {
+            ...localRaw,
+            savedAt: res.savedAt,
+            ownerUid: user.uid,
+          });
+          setCloudSlots((prev) => ({
+            ...prev,
+            [slotId]: buildCloudSlotMetadata(slotId, localRaw, res.savedAt),
+          }));
+          setSyncVersion((v) => v + 1);
+          showTimedMessage(`Slot ${slotId} berhasil disimpan ke Cloud Google!`);
+          return true;
+        }
+        showTimedMessage(
+          res.errorMessage || `Gagal menyimpan Slot ${slotId} ke Cloud Google.`
+        );
+        return false;
+      } catch (err) {
+        console.error('Failed to upload local slot to cloud:', err);
+        setCloudWritePaused(isFirestoreWritePaused());
+        showTimedMessage(`Gagal menyimpan Slot ${slotId} ke Cloud Google.`);
         return false;
       } finally {
         setSyncing(false);
@@ -251,6 +331,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         clearAuthError,
         triggerSync,
         restoreSlotFromCloud,
+        saveLocalSlotToCloud,
         updateCloudSlotState,
       }}
     >

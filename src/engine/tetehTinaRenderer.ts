@@ -5,14 +5,14 @@ import type { FacingDir } from './renderer';
 import { SceneId, WorldObject } from '../types/game';
 
 export const TETEH_TINA_SPRITE_URL = '/assets/aistudio/teteh_tina_5b90190f.png';
-export const TETEH_TINA_SHEET_URL = '/assets/aistudio/teteh_tina3_d386e87c.png';
-export const TETEH_TINA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact match with Player & all village NPCs
+const TETEH_TINA_SHEET_URL = '/assets/aistudio/teteh_tina3_d386e87c.png';
+const TETEH_TINA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact match with Player & all village NPCs
 
-export const TETEH_TINA_START_MIN = 720; // 12:00 — mulai berjalan-jalan survei di kiri & bawah Alun-Alun
-export const TETEH_TINA_DEPART_MIN = 1132; // 18:52 — bersiap pulang sebelum malam
-export const TETEH_TINA_END_MIN = 1140; // 19:00 — pulang beristirahat hingga esok siang
+const TETEH_TINA_START_MIN = 720; // 12:00 — mulai berjalan-jalan survei di kiri & bawah Alun-Alun
+const TETEH_TINA_DEPART_MIN = 1132; // 18:52 — bersiap pulang sebelum malam
+const TETEH_TINA_END_MIN = 1140; // 19:00 — pulang beristirahat hingga esok siang
 
-export type TetehTinaPhaseKind =
+type TetehTinaPhaseKind =
   | 'OFF_DUTY'
   | 'LEFT_SURVEY'
   | 'BOTTOM_SURVEY'

@@ -1543,3 +1543,336 @@ export function drawLushTreeOrObject(
     }
   }
 }
+
+interface OrnamentalLandscapingPoint {
+  tx: number;
+  ty: number;
+  scale: number;
+  variant: 0 | 1 | 2;
+}
+
+/**
+ * Curated perimeter landscaping around AVG by TMD (tx: 37..44, ty: 18..21)
+ * keeping the entrance (40.5, 22.15..23.5), KBT2 (37.5, 16.65), Vending (42.0, 16.65),
+ * and Nidya's patrol corridor (x = 45.4, y = 16.8..22.8 <-> 40.5, 22.8) completely unobstructed.
+ */
+export const AVG_SHORT_ORNAMENTAL_TREES: readonly OrnamentalLandscapingPoint[] = [
+  // West flank along AVG wall
+  { tx: 36.10, ty: 18.25, scale: 0.96, variant: 0 },
+  { tx: 35.85, ty: 19.65, scale: 1.08, variant: 1 },
+  { tx: 36.20, ty: 21.05, scale: 0.94, variant: 2 },
+  { tx: 35.80, ty: 22.35, scale: 1.04, variant: 0 },
+  { tx: 36.45, ty: 23.65, scale: 0.90, variant: 1 },
+  // Front corners flanking the entrance apron (clear of 39.2..42.0 door & y=22.8 patrol)
+  { tx: 37.35, ty: 22.50, scale: 0.86, variant: 2 },
+  { tx: 38.45, ty: 22.45, scale: 0.82, variant: 0 },
+  { tx: 37.85, ty: 24.25, scale: 0.95, variant: 1 },
+  { tx: 42.55, ty: 24.15, scale: 0.88, variant: 0 },
+  { tx: 43.85, ty: 24.15, scale: 0.96, variant: 2 },
+  // East lawn flank (east of Nidya x=45.4 path & near moved tree [47, 20])
+  { tx: 46.15, ty: 18.20, scale: 0.94, variant: 1 },
+  { tx: 46.30, ty: 19.85, scale: 1.04, variant: 2 },
+  { tx: 46.20, ty: 21.65, scale: 0.92, variant: 0 },
+  { tx: 46.40, ty: 23.75, scale: 1.06, variant: 1 },
+  // North rear corners flanking back wall
+  { tx: 36.35, ty: 17.55, scale: 0.86, variant: 0 },
+  { tx: 44.85, ty: 17.55, scale: 0.86, variant: 1 },
+];
+
+export const AVG_ORNAMENTAL_BUILDING_GRASSES: readonly OrnamentalLandscapingPoint[] = [
+  // Front-left brick skirting & planter edge
+  { tx: 36.95, ty: 22.15, scale: 1.05, variant: 1 },
+  { tx: 37.85, ty: 22.18, scale: 0.96, variant: 0 },
+  { tx: 38.95, ty: 22.22, scale: 1.02, variant: 2 },
+  { tx: 37.25, ty: 23.45, scale: 0.92, variant: 0 },
+  { tx: 38.45, ty: 24.10, scale: 1.06, variant: 2 },
+  { tx: 36.95, ty: 24.45, scale: 0.95, variant: 1 },
+  // Front-right brick skirting & plaza planter edge (clear of y=22.8 patrol lane)
+  { tx: 42.15, ty: 22.15, scale: 1.00, variant: 2 },
+  { tx: 43.10, ty: 22.18, scale: 0.96, variant: 1 },
+  { tx: 44.10, ty: 22.15, scale: 1.04, variant: 0 },
+  { tx: 42.05, ty: 24.20, scale: 0.94, variant: 1 },
+  { tx: 43.20, ty: 24.30, scale: 1.06, variant: 2 },
+  { tx: 44.35, ty: 24.25, scale: 0.98, variant: 0 },
+  // West wall skirting & garden strip
+  { tx: 36.45, ty: 18.85, scale: 0.98, variant: 1 },
+  { tx: 36.48, ty: 19.95, scale: 1.05, variant: 2 },
+  { tx: 36.45, ty: 21.15, scale: 1.00, variant: 0 },
+  { tx: 35.55, ty: 18.80, scale: 0.92, variant: 0 },
+  { tx: 35.55, ty: 20.45, scale: 0.96, variant: 1 },
+  { tx: 35.55, ty: 21.75, scale: 1.02, variant: 2 },
+  { tx: 35.95, ty: 23.15, scale: 0.94, variant: 0 },
+  // East lawn skirting & ornamental clusters (east of Nidya x=45.4 path)
+  { tx: 46.02, ty: 18.85, scale: 0.96, variant: 2 },
+  { tx: 46.05, ty: 20.15, scale: 1.00, variant: 0 },
+  { tx: 46.02, ty: 21.35, scale: 0.98, variant: 1 },
+  { tx: 46.10, ty: 17.55, scale: 0.95, variant: 0 },
+  { tx: 46.75, ty: 18.95, scale: 1.05, variant: 2 },
+  { tx: 47.35, ty: 20.65, scale: 1.08, variant: 1 },
+  { tx: 46.80, ty: 22.45, scale: 1.00, variant: 2 },
+  { tx: 47.40, ty: 23.45, scale: 0.96, variant: 0 },
+  { tx: 45.85, ty: 24.25, scale: 0.94, variant: 1 },
+  // Rear corner clusters
+  { tx: 36.90, ty: 17.48, scale: 0.92, variant: 2 },
+  { tx: 44.25, ty: 17.48, scale: 0.92, variant: 0 },
+];
+
+/**
+ * Compact, manicured short ornamental tree (approx 44-60px tall) designed for
+ * architectural building perimeters without obscuring facades or signage.
+ */
+export function drawShortOrnamentalTree(
+  ctx: CanvasRenderingContext2D,
+  wx: number,
+  wy: number,
+  scale: number,
+  variant: 0 | 1 | 2,
+  elapsedTime: number
+) {
+  const sway = getWindForce(wx, wy, elapsedTime) * 0.65;
+  ctx.save();
+  ctx.translate(wx, wy);
+
+  // Ground ambient shadow
+  drawPlantGroundShadow(ctx, 0, 2.5 * scale, 15.5 * scale, 6.0 * scale);
+
+  // Low soil & decorative pebble border collar
+  const soilGrad = ctx.createRadialGradient(-1, 0, 1, 0, 1.5 * scale, 11.5 * scale);
+  soilGrad.addColorStop(0, '#5C3A21');
+  soilGrad.addColorStop(0.72, '#3F2716');
+  soilGrad.addColorStop(1, 'rgba(30, 18, 10, 0)');
+  ctx.fillStyle = soilGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 1.2 * scale, 11 * scale, 4.4 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Base accent pebbles / border turf
+  ctx.fillStyle = '#94A3B8';
+  for (const [px, py, rx, ry] of [
+    [-7.2, 1.6, 2.4, 1.4],
+    [-2.5, 3.0, 2.1, 1.2],
+    [3.4, 2.8, 2.3, 1.3],
+    [7.4, 1.3, 2.2, 1.3],
+  ]) {
+    ctx.beginPath();
+    ctx.ellipse(px * scale, py * scale, rx * scale, ry * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sculpted short trunk + twin fork branches
+  const trunkH = 18.5 * scale;
+  const trunkGrad = ctx.createLinearGradient(-3.5 * scale, -trunkH, 3.5 * scale, 0);
+  trunkGrad.addColorStop(0, '#92400E');
+  trunkGrad.addColorStop(0.55, '#6B3410');
+  trunkGrad.addColorStop(1, '#451A03');
+  ctx.fillStyle = trunkGrad;
+  ctx.beginPath();
+  ctx.moveTo(-3.6 * scale, 1.5 * scale);
+  ctx.quadraticCurveTo(-2.3 * scale, -trunkH * 0.45, -1.8 * scale + sway * 0.2, -trunkH);
+  ctx.lineTo(1.9 * scale + sway * 0.2, -trunkH);
+  ctx.quadraticCurveTo(2.4 * scale, -trunkH * 0.45, 3.8 * scale, 1.5 * scale);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#5C2D0C';
+  ctx.lineWidth = 2.4 * scale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-0.5 * scale, -trunkH * 0.58);
+  ctx.quadraticCurveTo(-6 * scale, -trunkH * 0.85, -8.5 * scale + sway * 0.35, -trunkH * 1.05);
+  ctx.moveTo(0.6 * scale, -trunkH * 0.65);
+  ctx.quadraticCurveTo(6 * scale, -trunkH * 0.88, 8.5 * scale + sway * 0.35, -trunkH * 1.06);
+  ctx.stroke();
+
+  // Layered 2.5D canopy lobes tailored per botanical cultivar
+  const canopyBaseY = -trunkH - 7 * scale;
+  const palettes: Record<0 | 1 | 2, { deep: string; mid: string; bright: string; tip: string }> = {
+    0: { deep: '#14532D', mid: '#16A34A', bright: '#4ADE80', tip: '#BBF7D0' }, // Ketapang kencana mini
+    1: { deep: '#166534', mid: '#22C55E', bright: '#86EFAC', tip: '#FB7185' }, // Pucuk merah mini
+    2: { deep: '#14532D', mid: '#15803D', bright: '#4ADE80', tip: '#FDE68A' }, // Ornamental flowering dwarf tree
+  };
+  const pal = palettes[variant];
+
+  const lobes: [number, number, number, number, number][] =
+    variant === 1
+      ? [
+          // Tiered cloud bonsai silhouette
+          [-9.5, canopyBaseY + 3.5 * scale, 9.8, 7.2, 0.5],
+          [9.5, canopyBaseY + 3.0 * scale, 9.8, 7.2, 0.5],
+          [0, canopyBaseY + 1.5 * scale, 12.2, 8.4, 0.6],
+          [0, canopyBaseY - 8.5 * scale, 10.6, 7.8, 0.85],
+          [-5.5, canopyBaseY - 12.5 * scale, 6.8, 5.2, 0.95],
+          [5.2, canopyBaseY - 12.0 * scale, 6.4, 5.0, 0.95],
+        ]
+      : [
+          // Rounded lush ornamental crown
+          [-9.0, canopyBaseY + 2.5 * scale, 10.5, 8.4, 0.55],
+          [9.0, canopyBaseY + 2.2 * scale, 10.5, 8.4, 0.55],
+          [0, canopyBaseY - 1.0 * scale, 13.5, 10.2, 0.7],
+          [-4.8, canopyBaseY - 8.5 * scale, 9.2, 7.4, 0.88],
+          [4.8, canopyBaseY - 8.0 * scale, 9.0, 7.2, 0.88],
+          [0, canopyBaseY - 11.2 * scale, 8.4, 6.6, 0.95],
+        ];
+
+  for (let i = 0; i < lobes.length; i++) {
+    const [lx, ly, rx, ry, swayMul] = lobes[i];
+    const cxLobe = lx * scale + sway * swayMul;
+    const g = ctx.createRadialGradient(
+      cxLobe - rx * 0.28 * scale,
+      ly - ry * 0.35 * scale,
+      rx * 0.14 * scale,
+      cxLobe,
+      ly,
+      rx * 1.15 * scale
+    );
+    const isTopCrown = i >= lobes.length - 2;
+    g.addColorStop(0, isTopCrown && variant === 1 ? pal.tip : pal.bright);
+    g.addColorStop(0.55, pal.mid);
+    g.addColorStop(1, pal.deep);
+
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cxLobe, ly, rx * scale, ry * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(10, 42, 20, 0.36)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+
+  // Sunlit crown accent leaves & blossom buds
+  if (variant === 2) {
+    for (const [fx, fy, col] of [
+      [-8.5, canopyBaseY + 1 * scale, '#FEF08A'],
+      [7.8, canopyBaseY - 0.5 * scale, '#FDE047'],
+      [-2.5, canopyBaseY - 7.5 * scale, '#FFFBEB'],
+      [4.2, canopyBaseY - 10.5 * scale, '#FEF08A'],
+      [-6.8, canopyBaseY - 4.2 * scale, '#FDBA74'],
+      [1.2, canopyBaseY + 2.5 * scale, '#FDBA74'],
+    ] as [number, number, string][]) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(fx * scale + sway * 0.8, fy, 2.0 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    drawLeaf(
+      ctx,
+      -5 * scale + sway * 0.8,
+      canopyBaseY - 9 * scale,
+      6.8 * scale,
+      2.6 * scale,
+      -2.3,
+      pal.bright,
+      pal.tip
+    );
+    drawLeaf(
+      ctx,
+      4 * scale + sway * 0.8,
+      canopyBaseY - 9.5 * scale,
+      6.8 * scale,
+      2.6 * scale,
+      -0.75,
+      pal.bright,
+      pal.tip
+    );
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Lush variegated ornamental building grass & low border flora for framing foundations
+ * and walkways around AVG by TMD.
+ */
+export function drawOrnamentalBuildingGrass(
+  ctx: CanvasRenderingContext2D,
+  wx: number,
+  wy: number,
+  scale: number,
+  variant: 0 | 1 | 2,
+  elapsedTime: number
+) {
+  const sway = getWindForce(wx, wy, elapsedTime) * 0.85;
+  ctx.save();
+  ctx.translate(wx, wy);
+
+  drawPlantGroundShadow(ctx, 0, 1.5 * scale, 12.5 * scale, 4.2 * scale);
+
+  // Dark mossy base cushion
+  ctx.fillStyle = 'rgba(20, 83, 45, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0.5 * scale, 9.2 * scale, 3.2 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const blades: [number, number, number, string, number][] = [
+    [-9.2, -10.5, -3.5, '#14532D', 1.9],
+    [-6.6, -14.2, -2.4, '#16A34A', 2.1],
+    [-4.0, -17.5, -1.2, '#22C55E', 2.2],
+    [-1.4, -19.2, -0.3, variant === 1 ? '#BEF264' : '#4ADE80', 2.3],
+    [1.6, -18.8, 0.5, '#22C55E', 2.3],
+    [4.4, -16.8, 1.4, variant === 2 ? '#86EFAC' : '#16A34A', 2.1],
+    [7.0, -13.4, 2.5, '#15803D', 2.0],
+    [9.4, -9.8, 3.6, '#14532D', 1.8],
+  ];
+
+  ctx.lineCap = 'round';
+  for (let i = 0; i < blades.length; i++) {
+    const [tipX, tipY, rootX, col, width] = blades[i];
+    const gust = sway * (0.7 + (i % 3) * 0.16);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = width * scale;
+    ctx.beginPath();
+    ctx.moveTo(rootX * scale, 0.6 * scale);
+    ctx.quadraticCurveTo(
+      (rootX + tipX) * 0.45 * scale + gust * 0.45,
+      tipY * 0.55 * scale,
+      tipX * scale + gust,
+      tipY * scale
+    );
+    ctx.stroke();
+  }
+
+  // Variegated foreground accent leaves + tiny ornamental garden flowers on variants 1 & 2
+  drawLeaf(
+    ctx,
+    -2.2 * scale,
+    -1.0 * scale,
+    8.2 * scale,
+    2.6 * scale,
+    -2.35 + sway * 0.025,
+    '#22C55E',
+    '#BBF7D0'
+  );
+  drawLeaf(
+    ctx,
+    2.2 * scale,
+    -1.0 * scale,
+    8.2 * scale,
+    2.6 * scale,
+    -0.78 + sway * 0.025,
+    '#22C55E',
+    '#BBF7D0'
+  );
+
+  if (variant === 1 || variant === 2) {
+    const bloomColor = variant === 1 ? '#FEF08A' : '#FBCFE8';
+    const centerColor = variant === 1 ? '#F59E0B' : '#EC4899';
+    for (const [fx, fy] of [
+      [-4.2 * scale + sway * 0.55, -11.5 * scale],
+      [3.6 * scale + sway * 0.6, -12.8 * scale],
+      [0.2 * scale + sway * 0.7, -15.4 * scale],
+    ]) {
+      ctx.fillStyle = bloomColor;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = centerColor;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 0.95 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}

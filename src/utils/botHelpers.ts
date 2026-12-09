@@ -222,7 +222,7 @@ export function getBotReturnHomeCutoffMinutes(cur: SaveData): number {
   return cur.gold < KBT_TRAVEL_COST && cur.scene !== 'HOUSE' && cur.scene !== 'FARM' ? 1290 : 1320;
 }
 
-export interface ResumeWorkOptions {
+interface ResumeWorkOptions {
   includeForaging?: boolean;
   fruitCapReached?: boolean;
   itemCapReached?: boolean;

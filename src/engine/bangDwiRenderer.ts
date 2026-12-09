@@ -5,17 +5,17 @@ import type { FacingDir, RenderState } from './renderer';
 import { SceneId, WorldObject } from '../types/game';
 
 export const BANG_DWI_SPRITE_URL = '/assets/aistudio/bang_dwi1_f2343a39.png';
-export const BANG_DWI_SHEET_URL = '/assets/aistudio/bang_dwi3_fd4ff562.png';
-export const BANG_DWI_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact match with Player, Vidia, Nidya, Pak Wahyu
+const BANG_DWI_SHEET_URL = '/assets/aistudio/bang_dwi3_fd4ff562.png';
+const BANG_DWI_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact match with Player, Vidia, Nidya, Pak Wahyu
 
-export const BANG_DWI_SHIFT_START = 1080; // 18:00 berangkat dari Pos Jaga Area 4B
-export const BANG_DWI_ALUN_START = 1440; // 00:00 tiba & berjaga di Alun-Alun Desa (Area 1A)
-export const BANG_DWI_ALUN_END = 1500; // 01:00 selesai berjaga di Alun-Alun, lanjut patroli dini hari
-export const BANG_DWI_RETURN_START = 1745; // 05:05 kembali menuju Area 4B
-export const BANG_DWI_RETURN_DOOR = 1790; // 05:50 melangkah ke depan pintu Pos Jaga Area 4B
-export const BANG_DWI_SHIFT_END = 1800; // 06:00 masuk pos beristirahat piket siang
+const BANG_DWI_SHIFT_START = 1080; // 18:00 berangkat dari Pos Jaga Area 4B
+const BANG_DWI_ALUN_START = 1440; // 00:00 tiba & berjaga di Alun-Alun Desa (Area 1A)
+const BANG_DWI_ALUN_END = 1500; // 01:00 selesai berjaga di Alun-Alun, lanjut patroli dini hari
+const BANG_DWI_RETURN_START = 1745; // 05:05 kembali menuju Area 4B
+const BANG_DWI_RETURN_DOOR = 1790; // 05:50 melangkah ke depan pintu Pos Jaga Area 4B
+const BANG_DWI_SHIFT_END = 1800; // 06:00 masuk pos beristirahat piket siang
 
-export type BangDwiPhaseKind =
+type BangDwiPhaseKind =
   | 'INDOORS'
   | 'AREA_4B_DEPART'
   | 'PEAK_PATROL'

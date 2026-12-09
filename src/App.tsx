@@ -25,6 +25,7 @@ import { KbtTravelModal } from './components/KbtTravelModal';
 import { TitleScreen } from './components/TitleScreen';
 import { VidiaModal } from './components/VidiaModal';
 import { NidyaModal } from './components/NidyaModal';
+import { BuNurwatiModal } from './components/BuNurwatiModal';
 import { SenoModal } from './components/SenoModal';
 import { WahyuModal } from './components/WahyuModal';
 import { BangDwiModal } from './components/BangDwiModal';
@@ -35,6 +36,7 @@ import { VendingModal } from './components/VendingModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { ArcadeModal } from './components/ArcadeModal';
 import { ArcadeArenaHud } from './components/ArcadeArenaHud';
+import { EncyclopediaScene } from './components/EncyclopediaScene';
 
 import {
   CROPS,
@@ -130,6 +132,7 @@ import {
   isPlayerNearRobot,
   isPlayerNearZone,
   isWithinOneStepOfTile,
+  MAX_INTERACTION_STEP_DIST,
   ROBOT_FARM_POS,
   ROBOT_LAB_POS,
 } from './engine/interaction';
@@ -152,10 +155,22 @@ import {
   syncNidyaRuntimeToTime,
 } from './engine/nidyaRenderer';
 import {
+  BuNurwatiRuntimeState,
+  createInitialBuNurwatiRuntime,
+  getBuNurwatiDialogueInfo,
+  preloadBuNurwatiAssets,
+  stepBuNurwatiRuntime,
+  syncBuNurwatiRuntimeToTime,
+} from './engine/buNurwatiRenderer';
+import {
   createInitialSenoAnimals,
+  createInitialSenoRuntime,
   getSenoDialogueInfo,
   LivestockAnimal,
+  preloadPakSenoAssets,
+  SenoRuntimeState,
   stepSenoAnimals,
+  stepSenoRuntime,
 } from './engine/senoRanch';
 import {
   createInitialWahyuRuntime,
@@ -195,6 +210,7 @@ import {
   DaySummaryData,
   GamePhase,
   InventorySlot,
+  ItemDef,
   PlotState,
   Pt3ContributionEntry,
   Pt3FoundationState,
@@ -231,7 +247,11 @@ import {
 } from './utils/saveStorage';
 import { auth } from './utils/firebase';
 import { useAuth } from './utils/AuthContext';
-import { buildCloudSlotMetadata, deleteCloudSlot, uploadSlotToCloud } from './utils/cloudSync';
+import {
+  buildCloudSlotMetadata,
+  deleteCloudSlot,
+  uploadSlotToCloud,
+} from './utils/cloudSync';
 import {
   ARCADE_ARENA_BOUNDS,
   ArcadeClientMessage,
@@ -302,6 +322,7 @@ type PendingGoal =
   | { type: 'ROBOT'; action: 'ATTACK' | 'TALK' }
   | { type: 'VIDIA' }
   | { type: 'NIDYA' }
+  | { type: 'BU_NURWATI' }
   | { type: 'SENO' }
   | { type: 'WAHYU'; target?: 'NPC' | 'HOUSE' }
   | { type: 'BANG_DWI'; target?: 'NPC' | 'POST' }
@@ -714,7 +735,7 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
   worldObjects = worldObjects.filter((o) => o.scene !== 'AREA_3B');
 
   const rawLayoutVersion = (raw as { treeLayoutVersion?: number }).treeLayoutVersion;
-  if ((rawLayoutVersion ?? 0) < 25) {
+  if ((rawLayoutVersion ?? 0) < 28) {
     worldObjects = [
       ...worldObjects.filter((o) => o.scene !== 'AREA_3A_WEST'),
       ...createArea3AWestObjects(9000),
@@ -725,6 +746,19 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
       ...worldObjects.filter((o) => o.scene !== 'AREA_3A'),
       ...createArea3AObjects(8000),
     ];
+  }
+  if ((rawLayoutVersion ?? 0) < 27) {
+    const hasSideTree = worldObjects.some(
+      (o) => o.scene === 'AREA_1A' && o.kind === 'TREE' && o.tx === 47 && o.ty === 20
+    );
+    worldObjects = worldObjects
+      .map((o) => {
+        if (o.scene === 'AREA_1A' && o.kind === 'TREE' && o.tx === 40 && o.ty === 23) {
+          return hasSideTree ? null : { ...o, tx: 47, ty: 20 };
+        }
+        return o;
+      })
+      .filter((o): o is WorldObject => o !== null);
   }
   const needsTreeDensityUpgrade =
     rawLayoutVersion !== TREE_LAYOUT_VERSION ||
@@ -1210,7 +1244,7 @@ export default function App() {
   });
   const activeSlotRef = useRef<SaveSlotId>(activeSlot);
   activeSlotRef.current = activeSlot;
-  const { user, login, syncVersion, updateCloudSlotState } = useAuth();
+  const { user, login, syncVersion, restoreSlotFromCloud, updateCloudSlotState } = useAuth();
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => getSaveSlotSummaries());
   const [game, setGame] = useState<SaveData>(() => createInitialSaveData());
   const [daySummary, setDaySummary] = useState<DaySummaryData | null>(null);
@@ -1224,6 +1258,7 @@ export default function App() {
   const [timeSpeed, setTimeSpeed] = useState<TimeSpeed>(1);
   const [autoPlay, setAutoPlay] = useState<boolean>(false);
   const [hudHidden, setHudHidden] = useState<boolean>(false);
+  const [encyclopediaInitialId, setEncyclopediaInitialId] = useState<string>('player');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
     return typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false;
   });
@@ -1345,10 +1380,12 @@ export default function App() {
   const robotRuntimeRef = useRef<RobotRuntimeState>(createInitialRobotRuntime());
   const vidiaRuntimeRef = useRef<VidiaRuntimeState>(createInitialVidiaRuntime());
   const nidyaRuntimeRef = useRef<NidyaRuntimeState>(createInitialNidyaRuntime());
+  const buNurwatiRuntimeRef = useRef<BuNurwatiRuntimeState>(createInitialBuNurwatiRuntime());
   const wahyuRuntimeRef = useRef<WahyuRuntimeState>(createInitialWahyuRuntime());
   const bangDwiRuntimeRef = useRef<BangDwiRuntimeState>(createInitialBangDwiRuntime());
   const tetehTinaRuntimeRef = useRef<TetehTinaRuntimeState>(createInitialTetehTinaRuntime());
   const hartoRiniRuntimeRef = useRef<HartoRiniRuntimeState>(createInitialHartoRiniRuntime());
+  const pakSenoRuntimeRef = useRef<SenoRuntimeState>(createInitialSenoRuntime());
   const senoAnimalsRef = useRef<LivestockAnimal[]>(createInitialSenoAnimals());
   const robotWateredTodayRef = useRef<number>(0);
   const robotHarvestedTodayRef = useRef<number>(0);
@@ -1429,9 +1466,9 @@ export default function App() {
       ) {
         lastCloudSyncTimeRef.current = now;
         uploadSlotToCloud(uid, slot, { ...data, savedAt })
-          .then((ok) => {
-            if (ok) {
-              updateCloudSlotState(slot, buildCloudSlotMetadata(slot, data, savedAt));
+          .then((res) => {
+            if (res.firestoreOk) {
+              updateCloudSlotState(slot, buildCloudSlotMetadata(slot, data, res.savedAt));
             }
           })
           .catch((err) => {
@@ -1531,10 +1568,12 @@ export default function App() {
       preloadRobotSprite,
       preloadVidiaSprite,
       preloadNidyaAssets,
+      preloadBuNurwatiAssets,
       preloadWahyuAssets,
       preloadBangDwiAssets,
       preloadTetehTinaAssets,
       preloadHartoRiniAssets,
+      preloadPakSenoAssets,
       preloadPt3BuildingSprite,
     ];
     let cancelled = false;
@@ -1723,6 +1762,18 @@ export default function App() {
     []
   );
 
+  const resolveActionKindForHeldItem = useCallback(
+    (item: ItemDef | null | undefined, fallback: PlayerActionKind): PlayerActionKind => {
+      if (item?.weaponKind === 'RIFLE') return 'RIFLE';
+      if (item?.weaponKind === 'SWORD') return 'SWORD';
+      if (item?.toolKind === 'HOE') return 'HOE';
+      if (item?.toolKind === 'AXE') return 'AXE';
+      if (item?.toolKind === 'SCYTHE') return 'SCYTHE';
+      return fallback;
+    },
+    []
+  );
+
   const addMoneyAndXp = useCallback(
     (prev: SaveData, goldDelta: number): { gold: number; xp: number; xpMoneyRemainder: number; dailyIncome: number; dailyExpenses: number } => {
       const inc = goldDelta > 0 ? goldDelta : 0;
@@ -1852,10 +1903,12 @@ export default function App() {
       robotRuntimeRef.current = createInitialRobotRuntime();
       vidiaRuntimeRef.current = createInitialVidiaRuntime();
       nidyaRuntimeRef.current = createInitialNidyaRuntime();
+      buNurwatiRuntimeRef.current = createInitialBuNurwatiRuntime();
       wahyuRuntimeRef.current = createInitialWahyuRuntime();
       bangDwiRuntimeRef.current = createInitialBangDwiRuntime();
       tetehTinaRuntimeRef.current = createInitialTetehTinaRuntime();
       hartoRiniRuntimeRef.current = createInitialHartoRiniRuntime();
+      pakSenoRuntimeRef.current = createInitialSenoRuntime();
       robotInCombatRef.current = false;
       lastSavedMinuteRef.current = DAY_START_MINUTES;
       const prevDay = prev.dayInSeason;
@@ -2311,7 +2364,10 @@ export default function App() {
         case 'WELL':
         case 'STREAM': {
           const maxCharges = 20;
+          const selectedSlot = cur.inventory[cur.hotbarSelected];
+          const selectedItem = selectedSlot ? ITEMS[selectedSlot.itemId] : null;
           soundEngine.playWater();
+          triggerPlayerAction(selectedItem?.toolKind === 'WATERING_CAN' ? 'WATER' : 'HARVEST', 0.32);
           gameRef.current = { ...cur, wateringCanCharges: maxCharges };
           setGame((prev) => ({ ...prev, wateringCanCharges: maxCharges }));
           spawnBurst(cur.playerX, cur.playerY, 'WATER', '#38BDF8', 8);
@@ -2330,7 +2386,7 @@ export default function App() {
           break;
       }
     },
-    [changeScene, exitBathing, showToast, spawnBurst]
+    [changeScene, exitBathing, showToast, spawnBurst, triggerPlayerAction]
   );
 
   // Harvest / chop / forage a world object (returns true if interaction succeeded)
@@ -2360,6 +2416,7 @@ export default function App() {
         const prevLv = getPlayerLevel(cur.xp);
         const nextLv = getPlayerLevel(kalabasFeedback.xp);
         soundEngine.playHarvest();
+        faceTowardTile(obj.tx, obj.ty);
         triggerPlayerAction('HARVEST', 0.28);
         spawnBurst(obj.tx + 0.5, obj.ty + 0.5, 'SPARKLE', '#FDE047', 6);
         spawnFloatingText(
@@ -2408,6 +2465,7 @@ export default function App() {
         const prevLv = getPlayerLevel(cur.xp);
         const nextLv = getPlayerLevel(kalabasFeedback.xp);
         soundEngine.playHarvest();
+        faceTowardTile(obj.tx, obj.ty);
         triggerPlayerAction('HARVEST', 0.32);
         spawnBurst(obj.tx + 0.5, obj.ty + 0.3, 'LEAF', '#4ADE80', 8);
         spawnFloatingText(
@@ -2440,7 +2498,8 @@ export default function App() {
 
       if (obj.kind === 'WEED') {
         soundEngine.playChop();
-        triggerPlayerAction('SCYTHE', 0.25);
+        faceTowardTile(obj.tx, obj.ty);
+        triggerPlayerAction(resolveActionKindForHeldItem(selectedItem, 'HARVEST'), 0.25);
         spawnBurst(obj.tx + 0.5, obj.ty + 0.5, 'LEAF', '#22C55E', 6);
         const next: SaveData = {
           ...cur,
@@ -2459,7 +2518,8 @@ export default function App() {
           return false;
         }
         soundEngine.playChop();
-        triggerPlayerAction('AXE', 0.25);
+        faceTowardTile(obj.tx, obj.ty);
+        triggerPlayerAction(resolveActionKindForHeldItem(selectedItem, 'HARVEST'), 0.25);
         spawnBurst(obj.tx + 0.5, obj.ty + 0.5, 'DUST', '#D97706', 5);
         spawnFloatingText(obj.tx + 0.5, obj.ty, '+1 Kayu');
         const next: SaveData = {
@@ -2478,6 +2538,7 @@ export default function App() {
           return false;
         }
         soundEngine.playChop();
+        faceTowardTile(obj.tx, obj.ty);
         triggerPlayerAction('AXE', 0.32);
         shakeRef.current = 4;
         spawnBurst(obj.tx + 0.5, obj.ty + 0.4, 'LEAF', '#4ADE80', 7);
@@ -2513,7 +2574,8 @@ export default function App() {
 
       if (obj.kind === 'ROCK') {
         soundEngine.playChop();
-        triggerPlayerAction('AXE', 0.3);
+        faceTowardTile(obj.tx, obj.ty);
+        triggerPlayerAction(resolveActionKindForHeldItem(selectedItem, 'STRIKE'), 0.3);
         shakeRef.current = 3;
         spawnBurst(obj.tx + 0.5, obj.ty + 0.5, 'DUST', '#94A3B8', 6);
         const nextHp = obj.hp - 1;
@@ -2546,7 +2608,7 @@ export default function App() {
       }
       return false;
     },
-    [addItemToBag, addKalabasWithXp, showToast, spawnBurst, spawnFloatingText, triggerPlayerAction]
+    [addItemToBag, addKalabasWithXp, faceTowardTile, resolveActionKindForHeldItem, showToast, spawnBurst, spawnFloatingText, triggerPlayerAction]
   );
 
   const getPlotActionIntent = useCallback(
@@ -2626,7 +2688,7 @@ export default function App() {
         }
         soundEngine.playHarvest();
         faceTowardTile(tx, ty);
-        triggerPlayerAction('HARVEST', 0.4);
+        triggerPlayerAction(selectedItem?.toolKind === 'SCYTHE' ? 'SCYTHE' : 'HARVEST', 0.4);
         spawnTileEffect(tx, ty, 'HARVEST', 0.45);
         spawnBurst(tx + 0.5, ty + 0.5, 'SPARKLE', '#FDE047', 8);
         spawnFarmBurst(tx, ty, 'LEAF', '#4ADE80', 5, {
@@ -2682,7 +2744,7 @@ export default function App() {
       if (existingPlot?.wilted) {
         soundEngine.playChop();
         faceTowardTile(tx, ty);
-        triggerPlayerAction('SCYTHE', 0.32);
+        triggerPlayerAction(resolveActionKindForHeldItem(selectedItem, 'HARVEST'), 0.32);
         spawnTileEffect(tx, ty, 'CLEAR', 0.36);
         spawnFarmBurst(tx, ty, 'DUST', '#78350F', 6, {
           gravity: 190,
@@ -2937,6 +2999,7 @@ export default function App() {
       addItemToBag,
       faceTowardTile,
       removeItemFromBag,
+      resolveActionKindForHeldItem,
       showToast,
       spawnBurst,
       spawnFarmBurst,
@@ -2973,6 +3036,7 @@ export default function App() {
       const speedLoss = twentyTicks * 5;
 
       soundEngine.playHarvest();
+      faceTowardTile(Math.floor(fish.x), Math.floor(fish.y));
       triggerPlayerAction('HARVEST', 0.3);
       spawnBurst(fish.x, fish.y, 'WATER', '#38BDF8', 10);
       const itemName = ITEMS[fish.kind]?.name ?? fish.kind;
@@ -3001,7 +3065,7 @@ export default function App() {
       setGame(next);
       return true;
     },
-    [addItemToBag, showToast, spawnBurst, spawnFloatingText, triggerPlayerAction]
+    [addItemToBag, faceTowardTile, showToast, spawnBurst, spawnFloatingText, triggerPlayerAction]
   );
 
   const getActiveRobotPos = useCallback((cur: SaveData): { scene: SceneId; x: number; y: number } => {
@@ -3053,6 +3117,10 @@ export default function App() {
           radius: ROBOT_API_COLLISION_RADIUS,
         });
       }
+      const buNurwati = buNurwatiRuntimeRef.current;
+      if (buNurwati.visible && buNurwati.scene === scene) {
+        list.push({ id: 'buNurwati', x: buNurwati.x, y: buNurwati.y, radius: NPC_COLLISION_RADIUS });
+      }
       const wahyu = wahyuRuntimeRef.current;
       if (wahyu.visible && wahyu.scene === scene) {
         list.push({ id: 'wahyu', x: wahyu.x, y: wahyu.y, radius: NPC_COLLISION_RADIUS });
@@ -3076,10 +3144,11 @@ export default function App() {
         list.push({ id: 'buRini', x: hr.riniX, y: hr.riniY, radius: NPC_COLLISION_RADIUS });
       }
       if (scene === 'AREA_3A_WEST') {
+        const ps = pakSenoRuntimeRef.current;
         list.push({
           id: 'pakSeno',
-          x: TERNAK_SENO_LAYOUT.senoPos.x,
-          y: TERNAK_SENO_LAYOUT.senoPos.y,
+          x: ps.x,
+          y: ps.y,
           radius: NPC_COLLISION_RADIUS,
         });
       }
@@ -3217,13 +3286,14 @@ export default function App() {
     const dmg = item?.weaponKind === 'SWORD' ? 38 : item?.toolKind === 'AXE' || item?.toolKind === 'SCYTHE' ? 14 : 10;
     soundEngine.playSword();
     soundEngine.playRobotHit();
-    triggerPlayerAction(item?.weaponKind === 'SWORD' ? 'SWORD' : 'AXE', 0.3);
+    faceTowardTile(Math.floor(activeRobot.x), Math.floor(activeRobot.y));
+    triggerPlayerAction(resolveActionKindForHeldItem(item, 'STRIKE'), 0.3);
     robotInCombatRef.current = true;
     robotHitFlashRef.current = 1;
     shakeRef.current = 5;
     spawnFloatingText(activeRobot.x, activeRobot.y - 1.2, `-${dmg}`, '#F87171');
     applyRobotDamage(dmg);
-  }, [applyRobotDamage, getActiveRobotPos, showToast, spawnFloatingText, triggerPlayerAction]);
+  }, [applyRobotDamage, faceTowardTile, getActiveRobotPos, resolveActionKindForHeldItem, showToast, spawnFloatingText, triggerPlayerAction]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -3240,6 +3310,7 @@ export default function App() {
           return;
         }
         if (phaseRef.current === 'PLAYING') setPhase('PAUSED');
+        else if (phaseRef.current === 'ENCYCLOPEDIA_OPEN') setPhase('PAUSED');
         else if (
           [
             'PAUSED',
@@ -3254,6 +3325,7 @@ export default function App() {
             'VENDING_OPEN',
             'VIDIA_OPEN',
             'NIDYA_OPEN',
+            'BU_NURWATI_OPEN',
             'SENO_OPEN',
             'WAHYU_OPEN',
             'BANG_DWI_OPEN',
@@ -4858,7 +4930,7 @@ export default function App() {
               if (activeGoal) {
                 let npcTargetX = -999;
                 let npcTargetY = -999;
-                const reachDist = 2.35;
+                const reachDist = MAX_INTERACTION_STEP_DIST;
                 let openModalAction = () => {};
 
                 if (activeGoal.type === 'VIDIA' && vidiaRuntimeRef.current.visible) {
@@ -4866,31 +4938,117 @@ export default function App() {
                   npcTargetY = vidiaRuntimeRef.current.y;
                   openModalAction = () => setPhase('VIDIA_OPEN');
                 } else if (activeGoal.type === 'NIDYA' && nidyaRuntimeRef.current.visible) {
-                  npcTargetX = nidyaRuntimeRef.current.x;
-                  npcTargetY = nidyaRuntimeRef.current.y;
+                  const nd = nidyaRuntimeRef.current;
+                  const dNidya = Math.hypot(nd.x - px, nd.y - py);
+                  const dGuard = Math.hypot(nd.guardX - px, nd.guardY - py);
+                  if (dGuard < dNidya) {
+                    npcTargetX = nd.guardX;
+                    npcTargetY = nd.guardY;
+                  } else {
+                    npcTargetX = nd.x;
+                    npcTargetY = nd.y;
+                  }
                   openModalAction = () => setPhase('NIDYA_OPEN');
-                } else if (activeGoal.type === 'WAHYU' && activeGoal.target === 'NPC' && wahyuRuntimeRef.current.visible) {
-                  npcTargetX = wahyuRuntimeRef.current.x;
-                  npcTargetY = wahyuRuntimeRef.current.y;
-                  openModalAction = () => setPhase('WAHYU_OPEN');
-                } else if (activeGoal.type === 'BANG_DWI' && activeGoal.target === 'NPC' && bangDwiRuntimeRef.current.visible) {
-                  npcTargetX = bangDwiRuntimeRef.current.x;
-                  npcTargetY = bangDwiRuntimeRef.current.y;
-                  openModalAction = () => setPhase('BANG_DWI_OPEN');
+                } else if (activeGoal.type === 'BU_NURWATI' && buNurwatiRuntimeRef.current.visible) {
+                  const bn = buNurwatiRuntimeRef.current;
+                  npcTargetX = bn.x;
+                  npcTargetY = bn.y;
+                  openModalAction = () => {
+                    const dx = bn.x - px;
+                    const dy = bn.y - py;
+                    bn.facingDir =
+                      Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                    setPhase('BU_NURWATI_OPEN');
+                  };
+                } else if (activeGoal.type === 'WAHYU') {
+                  if (activeGoal.target === 'NPC' && wahyuRuntimeRef.current.visible) {
+                    npcTargetX = wahyuRuntimeRef.current.x;
+                    npcTargetY = wahyuRuntimeRef.current.y;
+                    openModalAction = () => setPhase('WAHYU_OPEN');
+                  } else if (activeGoal.target === 'HOUSE' && cur.scene === 'AREA_3A') {
+                    npcTargetX = TAMBAK_MINA_JAYA_LAYOUT.talkPos.x;
+                    npcTargetY = TAMBAK_MINA_JAYA_LAYOUT.talkPos.y;
+                    openModalAction = () => {
+                      facingDirRef.current = 'UP';
+                      setPhase('WAHYU_OPEN');
+                    };
+                  }
+                } else if (activeGoal.type === 'BANG_DWI') {
+                  if (activeGoal.target === 'NPC' && bangDwiRuntimeRef.current.visible) {
+                    npcTargetX = bangDwiRuntimeRef.current.x;
+                    npcTargetY = bangDwiRuntimeRef.current.y;
+                    openModalAction = () => setPhase('BANG_DWI_OPEN');
+                  } else if (activeGoal.target === 'POST' && cur.scene === 'AREA_3A_WEST') {
+                    npcTargetX = POS_JAGA_LAYOUT.talkPos.x;
+                    npcTargetY = POS_JAGA_LAYOUT.talkPos.y;
+                    openModalAction = () => {
+                      facingDirRef.current = 'UP';
+                      setPhase('BANG_DWI_OPEN');
+                    };
+                  }
                 } else if (activeGoal.type === 'TETEH_TINA' && tetehTinaRuntimeRef.current.visible) {
                   npcTargetX = tetehTinaRuntimeRef.current.x;
                   npcTargetY = tetehTinaRuntimeRef.current.y;
                   openModalAction = () => setPhase('TETEH_TINA_OPEN');
-                } else if (activeGoal.type === 'HARTO_RINI' && activeGoal.target === 'NPC' && hartoRiniRuntimeRef.current.visible) {
-                  const hr = hartoRiniRuntimeRef.current;
-                  const dH = Math.hypot(hr.hartoX - px, hr.hartoY - py);
-                  const dR = Math.hypot(hr.riniX - px, hr.riniY - py);
-                  npcTargetX = dH < dR ? hr.hartoX : hr.riniX;
-                  npcTargetY = dH < dR ? hr.hartoY : hr.riniY;
-                  openModalAction = () => setPhase('HARTO_RINI_OPEN');
+                } else if (activeGoal.type === 'HARTO_RINI') {
+                  if (activeGoal.target === 'NPC' && hartoRiniRuntimeRef.current.visible) {
+                    const hr = hartoRiniRuntimeRef.current;
+                    const dH = Math.hypot(hr.hartoX - px, hr.hartoY - py);
+                    const dR = Math.hypot(hr.riniX - px, hr.riniY - py);
+                    npcTargetX = dH < dR ? hr.hartoX : hr.riniX;
+                    npcTargetY = dH < dR ? hr.hartoY : hr.riniY;
+                    openModalAction = () => setPhase('HARTO_RINI_OPEN');
+                  } else if (activeGoal.target === 'BALAI' && cur.scene === 'AREA_1A') {
+                    npcTargetX = BALAI_DESA_LAYOUT.talkPos.x;
+                    npcTargetY = BALAI_DESA_LAYOUT.talkPos.y;
+                    openModalAction = () => {
+                      facingDirRef.current = 'UP';
+                      setPhase('HARTO_RINI_OPEN');
+                    };
+                  }
+                } else if (activeGoal.type === 'SENO') {
+                  const ps = pakSenoRuntimeRef.current;
+                  if (cur.scene === 'AREA_3A_WEST') {
+                    const dNpc = Math.hypot(ps.x - px, ps.y - py);
+                    const dBuilding = Math.hypot(TERNAK_SENO_LAYOUT.talkPos.x - px, TERNAK_SENO_LAYOUT.talkPos.y - py);
+                    if (dNpc <= dBuilding) {
+                      npcTargetX = ps.x;
+                      npcTargetY = ps.y;
+                    } else {
+                      npcTargetX = TERNAK_SENO_LAYOUT.talkPos.x;
+                      npcTargetY = TERNAK_SENO_LAYOUT.talkPos.y;
+                    }
+                    openModalAction = () => {
+                      if (npcTargetX === TERNAK_SENO_LAYOUT.talkPos.x) {
+                        facingDirRef.current = 'UP';
+                      }
+                      setPhase('SENO_OPEN');
+                    };
+                  }
+                } else if (activeGoal.type === 'PT3' && cur.scene === 'AREA_1A') {
+                  npcTargetX = PT3_LAYOUT.talkPos.x;
+                  npcTargetY = PT3_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    setPhase('PT3_OPEN');
+                  };
+                } else if (activeGoal.type === 'ARCADE' && cur.scene === 'AREA_1A') {
+                  npcTargetX = ARCADE_BUILDING_LAYOUT.talkPos.x;
+                  npcTargetY = ARCADE_BUILDING_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    setPhase('ARCADE_OPEN');
+                  };
                 }
 
                 if (npcTargetX !== -999 && Math.hypot(npcTargetX - px, npcTargetY - py) <= reachDist) {
+                  const dx = npcTargetX - px;
+                  const dy = npcTargetY - py;
+                  if (Math.abs(dx) > Math.abs(dy)) {
+                    facingDirRef.current = dx >= 0 ? 'RIGHT' : 'LEFT';
+                  } else {
+                    facingDirRef.current = dy >= 0 ? 'DOWN' : 'UP';
+                  }
                   pathRef.current = [];
                   moveTargetRef.current = null;
                   pendingGoalRef.current = null;
@@ -4961,8 +5119,8 @@ export default function App() {
                     goal?.type === 'SENO' &&
                     cur.scene === 'AREA_3A_WEST' &&
                     Math.hypot(
-                      TERNAK_SENO_LAYOUT.senoPos.x - px,
-                      TERNAK_SENO_LAYOUT.senoPos.y - py
+                      pakSenoRuntimeRef.current.x - px,
+                      pakSenoRuntimeRef.current.y - py
                     ) <= 2.5
                   ) {
                     pathRef.current = [];
@@ -5203,8 +5361,12 @@ export default function App() {
                       if (
                         cur.scene === 'AREA_1A' &&
                         nr.visible &&
-                        Math.hypot(nr.x - px, nr.y - py) <= 2.35
+                        Math.hypot(nr.x - px, nr.y - py) <= MAX_INTERACTION_STEP_DIST
                       ) {
+                        const dx = nr.x - px;
+                        const dy = nr.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                         setPhase('VIDIA_OPEN');
                       } else if (!nr.visible) {
                         showToast('Vidia sudah pulang melewati KBT.');
@@ -5214,22 +5376,63 @@ export default function App() {
                       if (
                         nd.visible &&
                         cur.scene === nd.scene &&
-                        (Math.hypot(nd.x - px, nd.y - py) <= 2.45 ||
-                          Math.hypot(nd.guardX - px, nd.guardY - py) <= 3.6)
+                        (Math.hypot(nd.x - px, nd.y - py) <= MAX_INTERACTION_STEP_DIST ||
+                          Math.hypot(nd.guardX - px, nd.guardY - py) <= MAX_INTERACTION_STEP_DIST)
                       ) {
+                        const targetX =
+                          Math.hypot(nd.guardX - px, nd.guardY - py) < Math.hypot(nd.x - px, nd.y - py)
+                            ? nd.guardX
+                            : nd.x;
+                        const targetY =
+                          Math.hypot(nd.guardX - px, nd.guardY - py) < Math.hypot(nd.x - px, nd.y - py)
+                            ? nd.guardY
+                            : nd.y;
+                        const dx = targetX - px;
+                        const dy = targetY - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                         setPhase('NIDYA_OPEN');
                       } else if (!nd.visible) {
                         showToast('Nidya sudah selesai meninjau hari ini.');
                       }
+                    } else if (goal.type === 'BU_NURWATI') {
+                      const bn = buNurwatiRuntimeRef.current;
+                      if (
+                        bn.visible &&
+                        cur.scene === bn.scene &&
+                        Math.hypot(bn.x - px, bn.y - py) <= MAX_INTERACTION_STEP_DIST
+                      ) {
+                        const dx = bn.x - px;
+                        const dy = bn.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        bn.facingDir =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                        setPhase('BU_NURWATI_OPEN');
+                      } else if (!bn.visible) {
+                        showToast('Bu Nurwati sedang beristirahat atau sudah selesai shift hari ini.');
+                      }
                     } else if (goal.type === 'SENO') {
+                      const ps = pakSenoRuntimeRef.current;
                       if (
                         cur.scene === 'AREA_3A_WEST' &&
-                        Math.hypot(
-                          TERNAK_SENO_LAYOUT.senoPos.x - px,
-                          TERNAK_SENO_LAYOUT.senoPos.y - py
-                        ) <= 2.5
+                        (Math.hypot(ps.x - px, ps.y - py) <= MAX_INTERACTION_STEP_DIST ||
+                          Math.hypot(TERNAK_SENO_LAYOUT.talkPos.x - px, TERNAK_SENO_LAYOUT.talkPos.y - py) <=
+                            MAX_INTERACTION_STEP_DIST)
                       ) {
-                        facingDirRef.current = 'UP';
+                        const dNpc = Math.hypot(ps.x - px, ps.y - py);
+                        const dBuilding = Math.hypot(
+                          TERNAK_SENO_LAYOUT.talkPos.x - px,
+                          TERNAK_SENO_LAYOUT.talkPos.y - py
+                        );
+                        if (dNpc <= dBuilding) {
+                          const dx = ps.x - px;
+                          const dy = ps.y - py;
+                          facingDirRef.current =
+                            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        } else {
+                          facingDirRef.current = 'UP';
+                        }
                         setPhase('SENO_OPEN');
                       }
                     } else if (goal.type === 'WAHYU') {
@@ -5238,8 +5441,12 @@ export default function App() {
                         if (
                           wh.visible &&
                           cur.scene === wh.scene &&
-                          Math.hypot(wh.x - px, wh.y - py) <= 2.65
+                          Math.hypot(wh.x - px, wh.y - py) <= MAX_INTERACTION_STEP_DIST
                         ) {
+                          const dx = wh.x - px;
+                          const dy = wh.y - py;
+                          facingDirRef.current =
+                            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                           setPhase('WAHYU_OPEN');
                         } else if (!wh.visible) {
                           showToast('Pak Wahyu sedang beristirahat di dalam rumah Tambak Mina Jaya.');
@@ -5249,7 +5456,7 @@ export default function App() {
                         Math.hypot(
                           TAMBAK_MINA_JAYA_LAYOUT.talkPos.x - px,
                           TAMBAK_MINA_JAYA_LAYOUT.talkPos.y - py
-                        ) <= 2.5
+                        ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
                         setPhase('WAHYU_OPEN');
@@ -5260,8 +5467,12 @@ export default function App() {
                         if (
                           bd.visible &&
                           cur.scene === bd.scene &&
-                          Math.hypot(bd.x - px, bd.y - py) <= 2.65
+                          Math.hypot(bd.x - px, bd.y - py) <= MAX_INTERACTION_STEP_DIST
                         ) {
+                          const dx = bd.x - px;
+                          const dy = bd.y - py;
+                          facingDirRef.current =
+                            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                           setPhase('BANG_DWI_OPEN');
                         } else if (!bd.visible) {
                           showToast('Bang Dwi sedang istirahat piket siang di Pos Jaga Area 4B.');
@@ -5271,7 +5482,7 @@ export default function App() {
                         Math.hypot(
                           POS_JAGA_LAYOUT.talkPos.x - px,
                           POS_JAGA_LAYOUT.talkPos.y - py
-                        ) <= 2.5
+                        ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
                         setPhase('BANG_DWI_OPEN');
@@ -5281,8 +5492,12 @@ export default function App() {
                       if (
                         tr.visible &&
                         cur.scene === tr.scene &&
-                        Math.hypot(tr.x - px, tr.y - py) <= 2.65
+                        Math.hypot(tr.x - px, tr.y - py) <= MAX_INTERACTION_STEP_DIST
                       ) {
+                        const dx = tr.x - px;
+                        const dy = tr.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                         setPhase('TETEH_TINA_OPEN');
                       } else if (!tr.visible) {
                         showToast('Teteh Tina sudah pulang beristirahat dan berkeliling lagi besok pukul 12.00.');
@@ -5293,9 +5508,21 @@ export default function App() {
                         if (
                           hr.visible &&
                           cur.scene === hr.scene &&
-                          (Math.hypot(hr.hartoX - px, hr.hartoY - py) <= 2.75 ||
-                            Math.hypot(hr.riniX - px, hr.riniY - py) <= 2.75)
+                          (Math.hypot(hr.hartoX - px, hr.hartoY - py) <= MAX_INTERACTION_STEP_DIST ||
+                            Math.hypot(hr.riniX - px, hr.riniY - py) <= MAX_INTERACTION_STEP_DIST)
                         ) {
+                          const targetX =
+                            Math.hypot(hr.riniX - px, hr.riniY - py) < Math.hypot(hr.hartoX - px, hr.hartoY - py)
+                              ? hr.riniX
+                              : hr.hartoX;
+                          const targetY =
+                            Math.hypot(hr.riniX - px, hr.riniY - py) < Math.hypot(hr.hartoX - px, hr.hartoY - py)
+                              ? hr.riniY
+                              : hr.hartoY;
+                          const dx = targetX - px;
+                          const dy = targetY - py;
+                          facingDirRef.current =
+                            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                           setPhase('HARTO_RINI_OPEN');
                         } else if (!hr.visible) {
                           showToast('Pak Harto dan Bu Rini sudah masuk ke dalam Balai Desa.');
@@ -5305,7 +5532,7 @@ export default function App() {
                         Math.hypot(
                           BALAI_DESA_LAYOUT.talkPos.x - px,
                           BALAI_DESA_LAYOUT.talkPos.y - py
-                        ) <= 2.5
+                        ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
                         setPhase('HARTO_RINI_OPEN');
@@ -5313,7 +5540,8 @@ export default function App() {
                     } else if (goal.type === 'PT3') {
                       if (
                         cur.scene === 'AREA_1A' &&
-                        Math.hypot(PT3_LAYOUT.talkPos.x - px, PT3_LAYOUT.talkPos.y - py) <= 2.5
+                        Math.hypot(PT3_LAYOUT.talkPos.x - px, PT3_LAYOUT.talkPos.y - py) <=
+                          MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
                         setPhase('PT3_OPEN');
@@ -5324,7 +5552,7 @@ export default function App() {
                         Math.hypot(
                           ARCADE_BUILDING_LAYOUT.talkPos.x - px,
                           ARCADE_BUILDING_LAYOUT.talkPos.y - py
-                        ) <= 2.65
+                        ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
                         setPhase('ARCADE_OPEN');
@@ -5484,14 +5712,16 @@ export default function App() {
 
           const hasStatDelta = statHealthDelta !== 0 || statMoodDelta !== 0 || statSpeedDelta !== 0;
 
-          const timeMinuteChanged = Math.floor(nextTime) !== Math.floor(cur.timeMinutes);
+          const timeDisplayChanged =
+            Math.floor(nextTime / 10) !== Math.floor(cur.timeMinutes / 10) ||
+            (nextTime >= DAY_MAX_MINUTES && cur.timeMinutes < DAY_MAX_MINUTES);
           const timeAdvanced = gameMinutesDt > 0 && cur.timeMinutes < DAY_MAX_MINUTES;
           if (
             !transitionedScene &&
             (px !== cur.playerX ||
               py !== cur.playerY ||
               timeAdvanced ||
-              timeMinuteChanged ||
+              timeDisplayChanged ||
               hasStatDelta)
           ) {
             const clampedTime = Math.min(DAY_MAX_MINUTES, nextTime);
@@ -5517,7 +5747,7 @@ export default function App() {
               persistSave(gameRef.current);
             }
 
-            if (timeMinuteChanged || hasStatDelta) {
+            if (timeDisplayChanged || hasStatDelta) {
               setGame((prev) => {
                 if (prev.scene !== latest.scene) return prev;
                 return {
@@ -6261,12 +6491,19 @@ export default function App() {
           // 6b. Update Vidia & Nidya daily scheduled positions
           {
             const latestNpcState = gameRef.current;
-            const getNpcColliders = (scene: SceneId) =>
-              buildSceneColliders(scene, latestNpcState, {
-                includePlayer: true,
-                playerX: px,
-                playerY: py,
-              });
+            const frameColliders: Partial<Record<SceneId, DynamicCollider[]>> = {};
+            const getNpcColliders = (scene: SceneId): DynamicCollider[] => {
+              let cached = frameColliders[scene];
+              if (!cached) {
+                cached = buildSceneColliders(scene, latestNpcState, {
+                  includePlayer: true,
+                  playerX: px,
+                  playerY: py,
+                });
+                frameColliders[scene] = cached;
+              }
+              return cached;
+            };
 
             stepVidiaRuntime(
               vidiaRuntimeRef.current,
@@ -6285,6 +6522,13 @@ export default function App() {
               worldDt,
               latestNpcState.worldObjects,
               getNpcColliders(nidyaRuntimeRef.current.scene)
+            );
+            stepBuNurwatiRuntime(
+              buNurwatiRuntimeRef.current,
+              latestNpcState.timeMinutes,
+              worldDt,
+              latestNpcState.worldObjects,
+              getNpcColliders(buNurwatiRuntimeRef.current.scene)
             );
             stepWahyuRuntime(
               wahyuRuntimeRef.current,
@@ -6319,6 +6563,12 @@ export default function App() {
             );
             if (latestNpcState.scene === 'AREA_3A_WEST') {
               stepSenoAnimals(senoAnimalsRef.current, worldDt);
+              stepSenoRuntime(
+                pakSenoRuntimeRef.current,
+                worldDt,
+                latestNpcState.worldObjects,
+                getNpcColliders('AREA_3A_WEST')
+              );
             }
           }
 
@@ -6618,6 +6868,33 @@ export default function App() {
                 }
               : null;
 
+          const bn = buNurwatiRuntimeRef.current;
+          const buNurwatiParams =
+            bn.visible && cur.scene === bn.scene
+              ? {
+                  x: bn.x,
+                  y: bn.y,
+                  facingDir: bn.facingDir,
+                  isMoving: bn.isMoving,
+                  walkCycle: bn.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                }
+              : null;
+
+          const ps = pakSenoRuntimeRef.current;
+          const pakSenoParams =
+            cur.scene === 'AREA_3A_WEST'
+              ? {
+                  x: ps.x,
+                  y: ps.y,
+                  facingDir: ps.facingDir,
+                  isMoving: ps.isMoving,
+                  walkCycle: ps.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                  showLabel: true,
+                }
+              : null;
+
           const actionProgress =
             actionTimerRef.current > 0
               ? 1 - actionTimerRef.current / Math.max(0.01, actionDurationRef.current)
@@ -6667,6 +6944,8 @@ export default function App() {
             tetehTina: tetehTinaParams,
             pakHarto: pakHartoParams,
             buRini: buRiniParams,
+            buNurwati: buNurwatiParams,
+            pakSeno: pakSenoParams,
             projectiles: projectilesRef.current,
             riverFish: riverFishRef.current,
             senoAnimals: cur.scene === 'AREA_3A_WEST' ? senoAnimalsRef.current : undefined,
@@ -6844,7 +7123,10 @@ export default function App() {
         hit.wy <= vidiaLive.y + 0.35
       ) {
         const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-        if (Math.hypot(vidiaLive.x - startPos.x, vidiaLive.y - startPos.y) <= 2.2) {
+        if (Math.hypot(vidiaLive.x - startPos.x, vidiaLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = vidiaLive.x - startPos.x;
+          const dy = vidiaLive.y - startPos.y;
+          facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
@@ -6886,28 +7168,77 @@ export default function App() {
         hit.wy <= nidyaLive.guardY + 0.5;
       if (clickedNidya || clickedRobotApi) {
         const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-        if (
-          Math.hypot(nidyaLive.x - startPos.x, nidyaLive.y - startPos.y) <= 2.45 ||
-          Math.hypot(nidyaLive.guardX - startPos.x, nidyaLive.guardY - startPos.y) <= 3.6
-        ) {
+        const nearNidya = Math.hypot(nidyaLive.x - startPos.x, nidyaLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST;
+        const nearGuard =
+          clickedRobotApi &&
+          Math.hypot(nidyaLive.guardX - startPos.x, nidyaLive.guardY - startPos.y) <= MAX_INTERACTION_STEP_DIST;
+        if (nearNidya || nearGuard) {
+          const targetX = nearGuard ? nidyaLive.guardX : nidyaLive.x;
+          const targetY = nearGuard ? nidyaLive.guardY : nidyaLive.y;
+          const dx = targetX - startPos.x;
+          const dy = targetY - startPos.y;
+          facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
           setPhase('NIDYA_OPEN');
         } else {
+          const targetX = clickedRobotApi && !clickedNidya ? nidyaLive.guardX : nidyaLive.x;
+          const targetY = clickedRobotApi && !clickedNidya ? nidyaLive.guardY : nidyaLive.y;
           const p = findPathToTile(
             cur.scene,
             startPos.x,
             startPos.y,
-            Math.floor(nidyaLive.x),
-            Math.floor(nidyaLive.y),
+            Math.floor(targetX),
+            Math.floor(targetY),
             cur.worldObjects,
             true
           );
           if (p.length > 0) {
             pathRef.current = p;
-            moveTargetRef.current = { x: nidyaLive.x, y: nidyaLive.y };
+            moveTargetRef.current = { x: targetX, y: targetY };
             pendingGoalRef.current = { type: 'NIDYA' };
+          }
+        }
+        return;
+      }
+
+      // 2a2b. Check Bu Nurwati roaming NPC click in active scene (LAB, ORCHARD, AREA_1A)
+      const buNurwatiLive = buNurwatiRuntimeRef.current;
+      if (
+        buNurwatiLive.visible &&
+        cur.scene === buNurwatiLive.scene &&
+        hit.wx >= buNurwatiLive.x - 0.85 &&
+        hit.wx <= buNurwatiLive.x + 0.85 &&
+        hit.wy >= buNurwatiLive.y - 2.15 &&
+        hit.wy <= buNurwatiLive.y + 0.35
+      ) {
+        const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+        if (Math.hypot(buNurwatiLive.x - startPos.x, buNurwatiLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = buNurwatiLive.x - startPos.x;
+          const dy = buNurwatiLive.y - startPos.y;
+          facingDirRef.current =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+          buNurwatiLive.facingDir =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+          pathRef.current = [];
+          moveTargetRef.current = null;
+          pendingGoalRef.current = null;
+          setPhase('BU_NURWATI_OPEN');
+        } else {
+          const p = findPathToTile(
+            cur.scene,
+            startPos.x,
+            startPos.y,
+            Math.floor(buNurwatiLive.x),
+            Math.floor(buNurwatiLive.y),
+            cur.worldObjects,
+            true
+          );
+          if (p.length > 0) {
+            pathRef.current = p;
+            moveTargetRef.current = { x: buNurwatiLive.x, y: buNurwatiLive.y };
+            pendingGoalRef.current = { type: 'BU_NURWATI' };
           }
         }
         return;
@@ -6924,7 +7255,10 @@ export default function App() {
         hit.wy <= wahyuLive.y + 0.35
       ) {
         const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-        if (Math.hypot(wahyuLive.x - startPos.x, wahyuLive.y - startPos.y) <= 2.35) {
+        if (Math.hypot(wahyuLive.x - startPos.x, wahyuLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = wahyuLive.x - startPos.x;
+          const dy = wahyuLive.y - startPos.y;
+          facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
@@ -6959,7 +7293,10 @@ export default function App() {
         hit.wy <= bangDwiLive.y + 0.35
       ) {
         const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-        if (Math.hypot(bangDwiLive.x - startPos.x, bangDwiLive.y - startPos.y) <= 2.35) {
+        if (Math.hypot(bangDwiLive.x - startPos.x, bangDwiLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = bangDwiLive.x - startPos.x;
+          const dy = bangDwiLive.y - startPos.y;
+          facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
@@ -6994,7 +7331,10 @@ export default function App() {
         hit.wy <= tetehLive.y + 0.35
       ) {
         const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-        if (Math.hypot(tetehLive.x - startPos.x, tetehLive.y - startPos.y) <= 2.35) {
+        if (Math.hypot(tetehLive.x - startPos.x, tetehLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = tetehLive.x - startPos.x;
+          const dy = tetehLive.y - startPos.y;
+          facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
@@ -7035,7 +7375,10 @@ export default function App() {
           const targetNpcX = hitHarto ? hrLive.hartoX : hrLive.riniX;
           const targetNpcY = hitHarto ? hrLive.hartoY : hrLive.riniY;
           const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-          if (Math.hypot(targetNpcX - startPos.x, targetNpcY - startPos.y) <= 2.4) {
+          if (Math.hypot(targetNpcX - startPos.x, targetNpcY - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+            const dx = targetNpcX - startPos.x;
+            const dy = targetNpcY - startPos.y;
+            facingDirRef.current = Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
@@ -7168,29 +7511,39 @@ export default function App() {
           return;
         }
 
-        const sb = TERNAK_SENO_LAYOUT.senoClickBounds;
+        const psLive = pakSenoRuntimeRef.current;
         const bb = TERNAK_SENO_LAYOUT.buildingClickBounds;
         const clickedSenoNpc =
-          hit.wx >= sb.x1 && hit.wx <= sb.x2 && hit.wy >= sb.y1 && hit.wy <= sb.y2;
+          hit.wx >= psLive.x - 0.85 &&
+          hit.wx <= psLive.x + 0.85 &&
+          hit.wy >= psLive.y - 2.15 &&
+          hit.wy <= psLive.y + 0.35;
         const clickedSenoBuilding =
           hit.wx >= bb.x1 && hit.wx <= bb.x2 && hit.wy >= bb.y1 && hit.wy <= bb.y2;
 
         if (clickedSenoNpc || clickedSenoBuilding) {
           const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
-          if (
-            Math.hypot(
-              TERNAK_SENO_LAYOUT.senoPos.x - startPos.x,
-              TERNAK_SENO_LAYOUT.senoPos.y - startPos.y
-            ) <= 2.35
-          ) {
-            facingDirRef.current = 'UP';
+          const talkAnchorX = clickedSenoNpc ? psLive.x : TERNAK_SENO_LAYOUT.talkPos.x;
+          const talkAnchorY = clickedSenoNpc ? psLive.y : TERNAK_SENO_LAYOUT.talkPos.y;
+          if (Math.hypot(talkAnchorX - startPos.x, talkAnchorY - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+            if (clickedSenoNpc) {
+              const dx = psLive.x - startPos.x;
+              const dy = psLive.y - startPos.y;
+              if (Math.abs(dx) > Math.abs(dy)) {
+                facingDirRef.current = dx >= 0 ? 'RIGHT' : 'LEFT';
+              } else {
+                facingDirRef.current = dy >= 0 ? 'DOWN' : 'UP';
+              }
+            } else {
+              facingDirRef.current = 'UP';
+            }
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
             setPhase('SENO_OPEN');
           } else {
-            const targetTx = Math.floor(TERNAK_SENO_LAYOUT.talkPos.x);
-            const targetTy = Math.floor(TERNAK_SENO_LAYOUT.talkPos.y);
+            const targetTx = Math.floor(talkAnchorX);
+            const targetTy = Math.floor(talkAnchorY);
             const p = findPathToTile(
               cur.scene,
               startPos.x,
@@ -7202,13 +7555,13 @@ export default function App() {
             );
             if (p.length > 0) {
               p[p.length - 1] = {
-                x: TERNAK_SENO_LAYOUT.talkPos.x,
-                y: TERNAK_SENO_LAYOUT.talkPos.y,
+                x: talkAnchorX,
+                y: talkAnchorY,
               };
               pathRef.current = p;
               moveTargetRef.current = {
-                x: TERNAK_SENO_LAYOUT.talkPos.x,
-                y: TERNAK_SENO_LAYOUT.talkPos.y,
+                x: talkAnchorX,
+                y: talkAnchorY,
               };
               pendingGoalRef.current = { type: 'SENO' };
             }
@@ -7229,7 +7582,7 @@ export default function App() {
             Math.hypot(
               TAMBAK_MINA_JAYA_LAYOUT.talkPos.x - startPos.x,
               TAMBAK_MINA_JAYA_LAYOUT.talkPos.y - startPos.y
-            ) <= 2.35
+            ) <= MAX_INTERACTION_STEP_DIST
           ) {
             facingDirRef.current = 'UP';
             pathRef.current = [];
@@ -7277,7 +7630,7 @@ export default function App() {
             Math.hypot(
               POS_JAGA_LAYOUT.talkPos.x - startPos.x,
               POS_JAGA_LAYOUT.talkPos.y - startPos.y
-            ) <= 2.35
+            ) <= MAX_INTERACTION_STEP_DIST
           ) {
             facingDirRef.current = 'UP';
             pathRef.current = [];
@@ -7327,7 +7680,7 @@ export default function App() {
             Math.hypot(
               BALAI_DESA_LAYOUT.talkPos.x - startPos.x,
               BALAI_DESA_LAYOUT.talkPos.y - startPos.y
-            ) <= 2.35
+            ) <= MAX_INTERACTION_STEP_DIST
           ) {
             facingDirRef.current = 'UP';
             pathRef.current = [];
@@ -7375,7 +7728,7 @@ export default function App() {
           const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
           if (
             Math.hypot(PT3_LAYOUT.talkPos.x - startPos.x, PT3_LAYOUT.talkPos.y - startPos.y) <=
-            2.35
+            MAX_INTERACTION_STEP_DIST
           ) {
             facingDirRef.current = 'UP';
             pathRef.current = [];
@@ -7425,7 +7778,7 @@ export default function App() {
             Math.hypot(
               ARCADE_BUILDING_LAYOUT.talkPos.x - startPos.x,
               ARCADE_BUILDING_LAYOUT.talkPos.y - startPos.y
-            ) <= 2.5
+            ) <= MAX_INTERACTION_STEP_DIST
           ) {
             facingDirRef.current = 'UP';
             pathRef.current = [];
@@ -7702,6 +8055,7 @@ export default function App() {
       botSkipTargetsRef.current.clear();
       botFishAreaDoneRef.current = { AREA_1A: false, AREA_1D: false, FOREST: false };
       robotRuntimeRef.current = createInitialRobotRuntime();
+      pakSenoRuntimeRef.current = createInitialSenoRuntime();
       syncVidiaRuntimeToTime(
         vidiaRuntimeRef.current,
         saved.year,
@@ -7736,6 +8090,11 @@ export default function App() {
       );
       syncHartoRiniRuntimeToTime(
         hartoRiniRuntimeRef.current,
+        saved.timeMinutes,
+        saved.worldObjects
+      );
+      syncBuNurwatiRuntimeToTime(
+        buNurwatiRuntimeRef.current,
         saved.timeMinutes,
         saved.worldObjects
       );
@@ -7783,10 +8142,12 @@ export default function App() {
       robotRuntimeRef.current = createInitialRobotRuntime();
       vidiaRuntimeRef.current = createInitialVidiaRuntime();
       nidyaRuntimeRef.current = createInitialNidyaRuntime();
+      buNurwatiRuntimeRef.current = createInitialBuNurwatiRuntime();
       wahyuRuntimeRef.current = createInitialWahyuRuntime();
       bangDwiRuntimeRef.current = createInitialBangDwiRuntime();
       tetehTinaRuntimeRef.current = createInitialTetehTinaRuntime();
       hartoRiniRuntimeRef.current = createInitialHartoRiniRuntime();
+      pakSenoRuntimeRef.current = createInitialSenoRuntime();
       robotWateredTodayRef.current = 0;
       robotHarvestedTodayRef.current = 0;
       robotInCombatRef.current = false;
@@ -7812,13 +8173,59 @@ export default function App() {
   );
 
   const handleSaveToSlot = useCallback(
-    (slotId: SaveSlotId) => {
-      persistSave(gameRef.current, slotId);
+    async (slotId: SaveSlotId) => {
+      const dataToSave = gameRef.current;
+      const uid = auth.currentUser?.uid;
+      const savedAt = writeRawSaveSlot(slotId, dataToSave, uid);
+      setActiveSaveSlot(slotId);
+      activeSlotRef.current = slotId;
+      setActiveSlotState(slotId);
+      lastCloudSyncTimeRef.current = Date.now();
+      setSaveSlots(getSaveSlotSummaries());
       soundEngine.playHarvest();
-      showToast(`Progres disimpan ke Slot ${slotId} di perangkat ini!`);
+
+      if (uid) {
+        try {
+          const res = await uploadSlotToCloud(
+            uid,
+            slotId,
+            { ...dataToSave, savedAt },
+            { forceRetryWrites: true }
+          );
+          if (res.firestoreOk) {
+            updateCloudSlotState(slotId, buildCloudSlotMetadata(slotId, dataToSave, res.savedAt));
+            showToast(`Progres disimpan ke Slot ${slotId} (Perangkat & Cloud Google)!`);
+          } else {
+            showToast(
+              `Tersimpan di perangkat (Slot ${slotId}), Cloud gagal: ${
+                res.errorMessage || 'Coba sinkronkan lagi.'
+              }`
+            );
+          }
+        } catch (err) {
+          console.error('Failed to save slot to cloud:', err);
+          showToast(`Tersimpan di perangkat (Slot ${slotId}), gagal mengunggah ke Cloud Google.`);
+        }
+      } else {
+        showToast(`Progres disimpan ke Slot ${slotId} di perangkat ini!`);
+      }
       setPhase('PLAYING');
     },
-    [persistSave, showToast]
+    [showToast, updateCloudSlotState]
+  );
+
+  const handleLoadCloudSlot = useCallback(
+    async (slotId: SaveSlotId) => {
+      const ok = await restoreSlotFromCloud(slotId);
+      if (ok) {
+        handleSelectContinueSlot(slotId);
+        showToast(`Slot ${slotId} berhasil dimuat dari Cloud Google!`);
+      } else {
+        soundEngine.playError();
+        showToast(`Gagal memuat Slot ${slotId} dari Cloud Google.`);
+      }
+    },
+    [handleSelectContinueSlot, restoreSlotFromCloud, showToast]
   );
 
   const handleDeleteSaveSlot = useCallback(
@@ -7892,16 +8299,22 @@ export default function App() {
         const normalized = normalizeSaveData(parsed);
         const uid = auth.currentUser?.uid;
         const savedAt = writeRawSaveSlot(slotId, normalized, uid);
+        let cloudSaved = false;
         if (uid) {
-          uploadSlotToCloud(uid, slotId, { ...normalized, savedAt })
-            .then((ok) => {
-              if (ok) {
-                updateCloudSlotState(slotId, buildCloudSlotMetadata(slotId, normalized, savedAt));
-              }
-            })
-            .catch((err) => {
-              console.warn('Failed to upload imported slot to cloud:', err);
-            });
+          try {
+            const res = await uploadSlotToCloud(
+              uid,
+              slotId,
+              { ...normalized, savedAt },
+              { forceRetryWrites: true }
+            );
+            if (res.firestoreOk) {
+              cloudSaved = true;
+              updateCloudSlotState(slotId, buildCloudSlotMetadata(slotId, normalized, res.savedAt));
+            }
+          } catch (err) {
+            console.warn('Failed to upload imported slot to cloud:', err);
+          }
         }
         if (phaseRef.current === 'PAUSED' && slotId === activeSlotRef.current) {
           forceGameRefSyncRef.current = true;
@@ -7914,7 +8327,13 @@ export default function App() {
         }
         refreshSaveSlots();
         soundEngine.playHarvest();
-        showToast(`File simpanan berhasil dimuat ke Slot ${slotId}!`);
+        showToast(
+          uid
+            ? cloudSaved
+              ? `File simpanan dimuat ke Slot ${slotId} & disimpan ke Cloud Google!`
+              : `File dimuat ke Slot ${slotId} di perangkat (gagal unggah Cloud).`
+            : `File simpanan berhasil dimuat ke Slot ${slotId}!`
+        );
       } catch {
         soundEngine.playError();
         showToast('Gagal membaca file simpanan (.json).');
@@ -9433,15 +9852,38 @@ export default function App() {
           onResume={() => setPhase('PLAYING')}
           onSaveToSlot={handleSaveToSlot}
           onLoadSlot={handleSelectContinueSlot}
+          onLoadCloudSlot={handleLoadCloudSlot}
           onDeleteSlot={handleDeleteSaveSlot}
           onExportSlot={handleExportSaveSlot}
           onImportSlot={handleImportSaveSlot}
+          onOpenEncyclopedia={() => {
+            setEncyclopediaInitialId('player');
+            setPhase('ENCYCLOPEDIA_OPEN');
+          }}
           onExitToTitle={() => {
             persistSave(gameRef.current);
             refreshSaveSlots();
             setAutoPlay(false);
             setPhase('TITLE_MENU');
           }}
+        />
+      )}
+
+      {phase === 'ENCYCLOPEDIA_OPEN' && (
+        <EncyclopediaScene
+          playerName={game.playerName}
+          farmName={game.farmName}
+          xp={game.xp}
+          gold={game.gold}
+          robotOwned={game.robot.owned}
+          robotRentedCareDaysLeft={game.robot.rentedCareDaysLeft}
+          robotRentedCareMode={game.robot.rentedCareMode}
+          robotBuildFarmDaysLeft={game.robot.buildFarmDaysLeft}
+          expandedFarmBuilt={game.robot.expandedFarmBuilt}
+          soldAssets={game.soldAssets}
+          initialSelectedId={encyclopediaInitialId}
+          onBackToPause={() => setPhase('PAUSED')}
+          onResumeGame={() => setPhase('PLAYING')}
         />
       )}
 
@@ -9603,6 +10045,31 @@ export default function App() {
               playerName={game.playerName}
               locationLabel={nidyaInfo.locationLabel}
               greeting={nidyaInfo.greeting}
+              onClose={() => setPhase('PLAYING')}
+            />
+          );
+        })()
+      )}
+
+      {phase === 'BU_NURWATI_OPEN' && (
+        (() => {
+          const bn = buNurwatiRuntimeRef.current;
+          const info = getBuNurwatiDialogueInfo(
+            game.playerName,
+            game.timeMinutes,
+            bn.phase,
+            bn.scene
+          );
+          return (
+            <BuNurwatiModal
+              playerName={game.playerName}
+              locationLabel={info.locationLabel}
+              statusHeadline={info.statusHeadline}
+              greeting={info.greeting}
+              onOpenEncyclopedia={() => {
+                setEncyclopediaInitialId('bu_nurwati');
+                setPhase('ENCYCLOPEDIA_OPEN');
+              }}
               onClose={() => setPhase('PLAYING')}
             />
           );

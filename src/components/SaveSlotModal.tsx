@@ -66,22 +66,36 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
     clearAuthError,
     triggerSync,
     restoreSlotFromCloud,
+    saveLocalSlotToCloud,
   } = useAuth();
   const [confirmOverwriteSlot, setConfirmOverwriteSlot] = useState<SaveSlotId | null>(null);
   const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<SaveSlotId | null>(null);
   const [restoringSlotId, setRestoringSlotId] = useState<SaveSlotId | null>(null);
+  const [uploadingSlotId, setUploadingSlotId] = useState<SaveSlotId | null>(null);
   const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   const pendingLabel = pendingIdentity
     ? formatSaveFileDisplayName(pendingIdentity.playerName, pendingIdentity.farmName)
     : null;
 
-  const handleRestoreCloud = async (slotId: SaveSlotId) => {
+  const handleRestoreCloud = async (slotId: SaveSlotId, launchAfterLoad = false) => {
     setRestoringSlotId(slotId);
     try {
-      await restoreSlotFromCloud(slotId);
+      const ok = await restoreSlotFromCloud(slotId);
+      if (ok && launchAfterLoad) {
+        onSelectContinue(slotId);
+      }
     } finally {
       setRestoringSlotId(null);
+    }
+  };
+
+  const handleUploadToCloud = async (slotId: SaveSlotId) => {
+    setUploadingSlotId(slotId);
+    try {
+      await saveLocalSlotToCloud(slotId);
+    } finally {
+      setUploadingSlotId(null);
     }
   };
 
@@ -228,7 +242,7 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
         {((syncMessage && !authError) || syncing) && (
           <div className="px-5 py-2 bg-amber-950/35 border-b border-amber-500/25 text-xs text-amber-200 flex items-center gap-2">
             {syncing && <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-300 shrink-0" />}
-            <span>{syncMessage || 'Memuat data simpanan dari Cloud Google...'}</span>
+            <span>{syncMessage || 'Menyinkronkan data simpanan dengan Cloud Google...'}</span>
           </div>
         )}
 
@@ -273,7 +287,14 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
                 cloudMeta.savedAt &&
                 (!slot.savedAt || cloudMeta.savedAt > slot.savedAt)
             );
+            const localCanUploadToCloud = Boolean(
+              slot.exists &&
+                user &&
+                (!hasCloudSave ||
+                  (slot.savedAt && (!cloudMeta?.savedAt || slot.savedAt > cloudMeta.savedAt)))
+            );
             const isRestoringThis = restoringSlotId === slot.slotId;
+            const isUploadingThis = uploadingSlotId === slot.slotId;
 
             return (
               <div
@@ -352,11 +373,11 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
                                 isCloudOnly
                                   ? 'text-sky-400'
                                   : !cloudMeta?.exists
-                                  ? 'text-stone-400'
-                                  : cloudIsNewer
                                   ? 'text-amber-300'
-                                  : cloudTimestampDiffers
+                                  : cloudIsNewer
                                   ? 'text-sky-300'
+                                  : cloudTimestampDiffers
+                                  ? 'text-amber-300'
                                   : 'text-emerald-400'
                               }`}
                             >
@@ -429,22 +450,61 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
                           </div>
                         ) : (
                           <>
-                            <button
-                              type="button"
-                              onClick={() => onSelectContinue(slot.slotId)}
-                              className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                              <span>Mainkan</span>
-                            </button>
-                            {hasCloudSave && cloudTimestampDiffers && (
+                            {cloudIsNewer ? (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  void handleRestoreCloud(slot.slotId);
+                                  void handleRestoreCloud(slot.slotId, true);
                                 }}
                                 disabled={syncing || isRestoringThis}
-                                title="Muat ulang versi yang tersimpan di Cloud Google"
+                                title="Muat versi terbaru dari Cloud Google lalu langsung mainkan"
+                                className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Cloud className="w-3.5 h-3.5" />
+                                <span>{isRestoringThis ? 'Memuat...' : 'Muat Cloud & Main'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onSelectContinue(slot.slotId)}
+                                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span>Mainkan</span>
+                              </button>
+                            )}
+                            {cloudIsNewer && (
+                              <button
+                                type="button"
+                                onClick={() => onSelectContinue(slot.slotId)}
+                                title="Mainkan data lokal tanpa memuat Cloud"
+                                className="px-2.5 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-xs font-semibold cursor-pointer"
+                              >
+                                Lokal
+                              </button>
+                            )}
+                            {localCanUploadToCloud && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleUploadToCloud(slot.slotId);
+                                }}
+                                disabled={syncing || isUploadingThis}
+                                title="Simpan file slot ini ke Cloud Google"
+                                className="px-2.5 py-2 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Cloud className="w-3.5 h-3.5" />
+                                <span>{isUploadingThis ? 'Menyimpan...' : 'Simpan Cloud'}</span>
+                              </button>
+                            )}
+                            {hasCloudSave && !cloudIsNewer && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleRestoreCloud(slot.slotId, false);
+                                }}
+                                disabled={syncing || isRestoringThis}
+                                title="Muat ulang file yang tersimpan di Cloud Google ke perangkat ini"
                                 className="px-2.5 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                               >
                                 <Cloud className="w-3.5 h-3.5" />
@@ -472,28 +532,70 @@ export const SaveSlotModal: React.FC<SaveSlotModalProps> = ({
                           </>
                         )
                       ) : isCloudOnly ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void handleRestoreCloud(slot.slotId);
-                            }}
-                            disabled={syncing || isRestoringThis}
-                            className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          >
-                            <Cloud className="w-3.5 h-3.5" />
-                            <span>{isRestoringThis ? 'Memuat...' : 'Muat Cloud'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fileInputRefs.current[slot.slotId]?.click()}
-                            title="Impor file simpanan (.json) dari perangkat"
-                            className="p-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer"
-                            aria-label={`Impor File ke Slot ${slot.slotId}`}
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        isConfirmingDelete ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteSlot(slot.slotId);
+                                setConfirmDeleteSlot(null);
+                              }}
+                              className="px-2.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                            >
+                              Ya, Hapus Cloud
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSlot(null)}
+                              className="px-2.5 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-semibold cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleRestoreCloud(slot.slotId, true);
+                              }}
+                              disabled={syncing || isRestoringThis}
+                              className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Cloud className="w-3.5 h-3.5" />
+                              <span>{isRestoringThis ? 'Memuat...' : 'Muat & Mainkan'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleRestoreCloud(slot.slotId, false);
+                              }}
+                              disabled={syncing || isRestoringThis}
+                              title="Unduh data dari Cloud Google ke slot perangkat ini"
+                              className="px-2.5 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-sky-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Unduh
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => fileInputRefs.current[slot.slotId]?.click()}
+                              title="Impor file simpanan (.json) dari perangkat"
+                              className="p-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 cursor-pointer"
+                              aria-label={`Impor File ke Slot ${slot.slotId}`}
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSlot(slot.slotId)}
+                              title="Hapus simpanan di Cloud"
+                              className="p-2 rounded-lg bg-stone-800 hover:bg-rose-950 hover:text-rose-300 text-stone-400 cursor-pointer"
+                              aria-label={`Hapus Cloud Slot ${slot.slotId}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )
                       ) : (
                         <button
                           type="button"

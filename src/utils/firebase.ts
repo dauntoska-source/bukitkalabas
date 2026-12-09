@@ -28,7 +28,7 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Google Auth Provider setup
-export const googleProvider = new GoogleAuthProvider();
+const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
@@ -68,7 +68,7 @@ void (async () => {
   }
 })();
 
-export function isRunningInIframe(): boolean {
+function isRunningInIframe(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     return window.self !== window.top;
@@ -110,7 +110,22 @@ export function isQuotaError(error: unknown): boolean {
   );
 }
 
-export function getFirestoreWriteCooldownUntil(): number {
+export function isPermissionError(error: unknown): boolean {
+  if (!error) return false;
+  const errStr = error instanceof Error ? error.message : String(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const lower = errStr.toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions')
+  );
+}
+
+function getFirestoreWriteCooldownUntil(): number {
   let memUntil = 0;
   if (typeof window !== 'undefined') {
     const w = window as unknown as { __bkFirestoreWritePausedUntil?: number };
@@ -153,14 +168,6 @@ export function markFirestoreWriteQuotaExceeded(durationMs = DEFAULT_WRITE_COOLD
   }
 }
 
-export function isFirestoreQuotaExceeded(): boolean {
-  return isFirestoreWritePaused();
-}
-
-export function markFirestoreQuotaExceeded(durationMs = DEFAULT_WRITE_COOLDOWN_MS): void {
-  markFirestoreWriteQuotaExceeded(durationMs);
-}
-
 export async function ensureFirestoreOnline(): Promise<void> {
   try {
     await enableNetwork(db);
@@ -188,7 +195,7 @@ export function clearFirestoreWriteCooldown(): void {
 }
 
 // Startup connection check (never disables Firestore network)
-export async function testConnection(): Promise<void> {
+async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -210,7 +217,7 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
+interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
@@ -234,7 +241,7 @@ export function handleFirestoreError(
 ): never {
   const errStr = error instanceof Error ? error.message : String(error);
   if (isQuotaError(error)) {
-    markFirestoreQuotaExceeded();
+    markFirestoreWriteQuotaExceeded();
     throw new Error('FIRESTORE_QUOTA_EXCEEDED');
   }
   if (isOfflineError(error)) {

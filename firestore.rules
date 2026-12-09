@@ -51,7 +51,7 @@ service cloud.firestore {
         && (data.slotId == 1 || data.slotId == 2 || data.slotId == 3)
         && data.savedAt is number
         && data.savePayload is string
-        && data.savePayload.size() <= 500000
+        && data.savePayload.size() <= 900000
         && (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 32))
         && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 32))
         && (!('saveDisplayName' in data) || (data.saveDisplayName is string && data.saveDisplayName.size() <= 64))

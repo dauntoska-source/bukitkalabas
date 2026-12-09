@@ -4,20 +4,26 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   setDoc,
 } from 'firebase/firestore';
 import { getPlayerLevel, SEASONS } from '../data/cropsAndItems';
 import { SCENE_MAPS } from '../engine/maps';
 import { SaveData } from '../types/game';
 import {
+  auth,
   clearFirestoreWriteCooldown,
   db,
   ensureFirestoreOnline,
+  handleFirestoreError,
   isFirestoreWritePaused,
   isOfflineError,
+  isPermissionError,
   isQuotaError,
   markFirestoreWriteQuotaExceeded,
+  OperationType,
 } from './firebase';
 import { formatSaveFileDisplayName } from './playerIdentity';
 import {
@@ -43,8 +49,60 @@ export interface CloudSlotMetadata {
   sceneName?: string;
 }
 
+interface CloudUploadResult {
+  ok: boolean;
+  firestoreOk: boolean;
+  serverOk: boolean;
+  savedAt: number;
+  errorCode?: 'unauthenticated' | 'quota' | 'offline' | 'permission' | 'payload-too-large' | 'unknown';
+  errorMessage?: string;
+}
+
+interface CloudDownloadResult {
+  ok: boolean;
+  source?: 'firestore' | 'server';
+  savedAt?: number;
+  errorCode?: 'unauthenticated' | 'not-found' | 'quota' | 'offline' | 'permission' | 'parse-error' | 'unknown';
+  errorMessage?: string;
+}
+
 const PROFILE_SYNC_CACHE_PREFIX = 'bk_profile_synced_';
 const PROFILE_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_FIRESTORE_PAYLOAD_BYTES = 880_000; // Strictly under 900,000 byte security rule cap
+
+function getUtf8ByteLength(value: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value).length;
+  }
+  return value.length;
+}
+
+function compactSavePayloadForCloud(
+  cleanSaveData: Partial<SaveData> & { savedAt?: number; ownerUid?: string },
+  savedAt: number
+): string {
+  const payloadObj: Partial<SaveData> & { savedAt: number } = {
+    ...cleanSaveData,
+    savedAt,
+  };
+  let serialized = JSON.stringify(payloadObj);
+  if (getUtf8ByteLength(serialized) <= MAX_FIRESTORE_PAYLOAD_BYTES) {
+    return serialized;
+  }
+
+  // Trim bulky contribution log history while preserving aggregate PT3 totals
+  if (payloadObj.pt3Foundation && Array.isArray(payloadObj.pt3Foundation.contributions)) {
+    const trimmed = {
+      ...payloadObj,
+      pt3Foundation: {
+        ...payloadObj.pt3Foundation,
+        contributions: payloadObj.pt3Foundation.contributions.slice(-50),
+      },
+    };
+    serialized = JSON.stringify(trimmed);
+  }
+  return serialized;
+}
 
 export function createEmptyCloudSlots(): Record<SaveSlotId, CloudSlotMetadata> {
   return {
@@ -59,8 +117,8 @@ export function buildCloudSlotMetadata(
   data: Partial<SaveData>,
   savedAt: number
 ): CloudSlotMetadata {
-  const playerName = data.playerName || 'Petani';
-  const farmName = data.farmName || 'Kebun Ku';
+  const playerName = (data.playerName || 'Petani').slice(0, 32);
+  const farmName = (data.farmName || 'Kebun Ku').slice(0, 32);
   const season = data.season && SEASONS[data.season] ? data.season : 'MARENG';
   const scene = data.scene && SCENE_MAPS[data.scene] ? data.scene : 'FARM';
   const xp = typeof data.xp === 'number' && Number.isFinite(data.xp) ? Math.max(0, data.xp) : 0;
@@ -70,22 +128,22 @@ export function buildCloudSlotMetadata(
     savedAt,
     playerName,
     farmName,
-    saveDisplayName: formatSaveFileDisplayName(playerName, farmName),
+    saveDisplayName: formatSaveFileDisplayName(playerName, farmName).slice(0, 64),
     level: getPlayerLevel(xp),
     gold: typeof data.gold === 'number' && Number.isFinite(data.gold) ? Math.max(0, Math.floor(data.gold)) : 0,
     year: typeof data.year === 'number' && Number.isFinite(data.year) ? Math.max(1, Math.floor(data.year)) : 1,
     season,
-    seasonLabel: SEASONS[season]?.name,
+    seasonLabel: (SEASONS[season]?.name ?? 'Mareng (Semi)').slice(0, 30),
     dayInSeason:
       typeof data.dayInSeason === 'number' && Number.isFinite(data.dayInSeason)
         ? Math.max(1, Math.floor(data.dayInSeason))
         : 1,
-    sceneName: SCENE_MAPS[scene]?.name,
+    sceneName: (SCENE_MAPS[scene]?.name ?? 'Ladang').slice(0, 50),
   };
 }
 
 // -------------------------------------------------------------
-// Server-backed Cloud Sync Helpers (Zero-Quota Resilient Fallback)
+// Server-backed Local Cache Helpers (Non-authoritative fallback)
 // -------------------------------------------------------------
 interface ServerSlotRecord {
   slotId: number;
@@ -143,10 +201,11 @@ async function deleteSlotFromServer(
 // -------------------------------------------------------------
 // Public Sync Methods
 // -------------------------------------------------------------
-// Public Sync Methods
-// -------------------------------------------------------------
 export async function syncUserProfile(user: User): Promise<void> {
   if (isFirestoreWritePaused()) {
+    return;
+  }
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
     return;
   }
 
@@ -171,6 +230,7 @@ export async function syncUserProfile(user: User): Promise<void> {
     }
   }
 
+  const profilePath = `users/${user.uid}`;
   try {
     const userRef = doc(db, 'users', user.uid);
     await setDoc(
@@ -200,6 +260,9 @@ export async function syncUserProfile(user: User): Promise<void> {
     if (isOfflineError(error)) {
       return;
     }
+    if (isPermissionError(error)) {
+      handleFirestoreError(error, OperationType.WRITE, profilePath);
+    }
     console.warn('Non-fatal user profile sync notice:', error);
   }
 }
@@ -207,12 +270,30 @@ export async function syncUserProfile(user: User): Promise<void> {
 export async function uploadSlotToCloud(
   userId: string,
   slotId: SaveSlotId,
-  saveData: Partial<SaveData> & { savedAt?: number; ownerUid?: string }
-): Promise<boolean> {
+  saveData: Partial<SaveData> & { savedAt?: number; ownerUid?: string },
+  options?: { forceRetryWrites?: boolean }
+): Promise<CloudUploadResult> {
   const savedAt =
     typeof saveData.savedAt === 'number' && Number.isFinite(saveData.savedAt)
       ? saveData.savedAt
       : Date.now();
+
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return {
+      ok: false,
+      firestoreOk: false,
+      serverOk: false,
+      savedAt,
+      errorCode: 'unauthenticated',
+      errorMessage: 'Sesi Google belum aktif. Silakan masuk Google lagi untuk menyimpan ke Cloud.',
+    };
+  }
+
+  if (options?.forceRetryWrites) {
+    clearFirestoreWriteCooldown();
+    await ensureFirestoreOnline();
+  }
+
   const playerName = (saveData.playerName || 'Petani').slice(0, 32);
   const farmName = (saveData.farmName || 'Kebun Ku').slice(0, 32);
   const season = saveData.season && SEASONS[saveData.season] ? saveData.season : 'MARENG';
@@ -237,92 +318,142 @@ export async function uploadSlotToCloud(
   const cleanSaveData = { ...saveData };
   delete cleanSaveData.ownerUid;
 
-  const payloadString = JSON.stringify({
-    ...cleanSaveData,
-    savedAt,
-  });
-
+  const payloadString = compactSavePayloadForCloud(cleanSaveData, savedAt);
+  const payloadBytes = getUtf8ByteLength(payloadString);
   const meta = buildCloudSlotMetadata(slotId, saveData, savedAt);
 
-  // 1. Always upload to server cloud sync (works across ais-dev and ais-pre reliably with zero quota limitations)
+  // Best-effort local Express cache (does NOT constitute persistent Cloud storage by itself)
   let serverOk = false;
   try {
     serverOk = await uploadSlotToServer(userId, slotId, savedAt, payloadString, meta);
-  } catch (err) {
-    console.warn('[Sync] Server upload notice:', err);
+  } catch {
+    serverOk = false;
   }
 
-  // 2. Also save to Firestore IF write quota is NOT paused
-  let firestoreOk = false;
-  if (!isFirestoreWritePaused()) {
-    try {
-      const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
-      await setDoc(slotDocRef, {
-        slotId,
-        userId,
+  if (payloadBytes > 900_000) {
+    return {
+      ok: false,
+      firestoreOk: false,
+      serverOk,
+      savedAt,
+      errorCode: 'payload-too-large',
+      errorMessage: 'Ukuran data simpanan melebihi batas dokumen Cloud Firestore (900 KB).',
+    };
+  }
+
+  if (isFirestoreWritePaused() && !options?.forceRetryWrites) {
+    return {
+      ok: false,
+      firestoreOk: false,
+      serverOk,
+      savedAt,
+      errorCode: 'quota',
+      errorMessage: 'Tulis Cloud Firestore sedang jeda sementara karena batas kuota. Klik Simpan ke Cloud lagi nanti.',
+    };
+  }
+
+  const slotPath = `users/${userId}/slots/slot_${slotId}`;
+  try {
+    const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
+    await setDoc(slotDocRef, {
+      slotId,
+      userId,
+      savedAt,
+      playerName,
+      farmName,
+      saveDisplayName: formatSaveFileDisplayName(playerName, farmName).slice(0, 64),
+      year,
+      season: String(season).slice(0, 20),
+      seasonLabel: (SEASONS[season]?.name ?? 'Mareng (Semi)').slice(0, 30),
+      dayInSeason,
+      gold,
+      xp,
+      level: getPlayerLevel(xp),
+      scene: String(scene).slice(0, 30),
+      sceneName: (SCENE_MAPS[scene]?.name ?? 'Ladang').slice(0, 50),
+      savePayload: payloadString,
+    });
+    return {
+      ok: true,
+      firestoreOk: true,
+      serverOk,
+      savedAt,
+    };
+  } catch (error) {
+    if (isQuotaError(error)) {
+      markFirestoreWriteQuotaExceeded();
+      return {
+        ok: false,
+        firestoreOk: false,
+        serverOk,
         savedAt,
-        playerName,
-        farmName,
-        saveDisplayName: formatSaveFileDisplayName(playerName, farmName).slice(0, 64),
-        year,
-        season: String(season).slice(0, 20),
-        seasonLabel: (SEASONS[season]?.name ?? 'Mareng (Semi)').slice(0, 30),
-        dayInSeason,
-        gold,
-        xp,
-        level: getPlayerLevel(xp),
-        scene: String(scene).slice(0, 30),
-        sceneName: (SCENE_MAPS[scene]?.name ?? 'Ladang').slice(0, 50),
-        savePayload: payloadString,
-      });
-      firestoreOk = true;
-    } catch (error) {
-      if (isQuotaError(error)) {
-        markFirestoreWriteQuotaExceeded();
-        console.warn('Firestore write quota exceeded during slot upload. Relying on server sync.');
-      } else if (isOfflineError(error)) {
-        console.warn('Firestore offline during slot upload. Relying on server sync.');
-      } else {
-        console.warn('Non-fatal Firestore slot write notice:', error);
-      }
+        errorCode: 'quota',
+        errorMessage: 'Batas tulis harian Cloud Firestore sementara tercapai. Simpanan tetap aman di perangkat.',
+      };
     }
+    if (isOfflineError(error)) {
+      return {
+        ok: false,
+        firestoreOk: false,
+        serverOk,
+        savedAt,
+        errorCode: 'offline',
+        errorMessage: 'Koneksi ke Cloud Google sedang offline. Periksa internet lalu coba Simpan ke Cloud lagi.',
+      };
+    }
+    if (isPermissionError(error)) {
+      handleFirestoreError(error, OperationType.WRITE, slotPath);
+    }
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.warn('Firestore slot write notice:', errMsg);
+    return {
+      ok: false,
+      firestoreOk: false,
+      serverOk,
+      savedAt,
+      errorCode: 'unknown',
+      errorMessage: `Gagal menyimpan Slot ${slotId} ke Cloud Google: ${errMsg}`,
+    };
   }
-
-  return serverOk || firestoreOk;
 }
 
 export async function downloadSlotFromCloud(
   userId: string,
   slotId: SaveSlotId
-): Promise<boolean> {
+): Promise<CloudDownloadResult> {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return {
+      ok: false,
+      errorCode: 'unauthenticated',
+      errorMessage: 'Silakan masuk Google terlebih dahulu untuk memuat file dari Cloud.',
+    };
+  }
+
   await ensureFirestoreOnline();
 
+  const slotPath = `users/${userId}/slots/slot_${slotId}`;
+  const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
+
+  let firestoreAuthoritative = false;
+  let firestoreReadIssue: 'quota' | 'offline' | null = null;
   let bestSavedAt = -1;
   let bestPayload: string | null = null;
   let bestMeta: CloudSlotMetadata | null = null;
-  let fromFirestore = false;
+  let source: 'firestore' | 'server' | undefined;
 
-  // 1. Read from server cloud sync
-  let serverSavedAt = -1;
+  // 1. Always fetch authoritative file directly from Firestore Cloud first
   try {
-    const serverSlots = await fetchServerSlots(userId);
-    const slotRecord = serverSlots?.[String(slotId)];
-    if (slotRecord && typeof slotRecord.savePayload === 'string') {
-      serverSavedAt =
-        typeof slotRecord.savedAt === 'number' && Number.isFinite(slotRecord.savedAt)
-          ? slotRecord.savedAt
-          : 0;
-      bestSavedAt = serverSavedAt;
-      bestPayload = slotRecord.savePayload;
+    let snap;
+    try {
+      snap = await getDocFromServer(slotDocRef);
+    } catch (serverErr) {
+      if (isOfflineError(serverErr)) {
+        snap = await getDoc(slotDocRef);
+      } else {
+        throw serverErr;
+      }
     }
-  } catch (err) {
-    console.warn('[Sync] Server slot download notice:', err);
-  }
-
-  // 2. Always read from Firestore too (never block reads on write-pause flag)
-  try {
-    const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
-    const snap = await getDoc(slotDocRef);
+    firestoreAuthoritative = true;
     if (snap.exists()) {
       const data = snap.data();
       const rawPayload =
@@ -336,25 +467,65 @@ export async function downloadSlotFromCloud(
           typeof data.savedAt === 'number' && Number.isFinite(data.savedAt)
             ? data.savedAt
             : 0;
-        if (!bestPayload || fsSavedAt >= bestSavedAt) {
-          bestSavedAt = fsSavedAt;
-          bestPayload = rawPayload;
-          fromFirestore = true;
-          const parsedForMeta = JSON.parse(rawPayload) as Partial<SaveData>;
-          bestMeta = buildCloudSlotMetadata(slotId, parsedForMeta, fsSavedAt || Date.now());
-        }
+        bestSavedAt = fsSavedAt;
+        bestPayload = rawPayload;
+        source = 'firestore';
+        const parsedForMeta = JSON.parse(rawPayload) as Partial<SaveData>;
+        bestMeta = buildCloudSlotMetadata(slotId, parsedForMeta, fsSavedAt || Date.now());
       }
     }
   } catch (error) {
     if (isQuotaError(error)) {
+      firestoreReadIssue = 'quota';
       console.warn('Firestore read quota reached during slot download.');
-    } else if (!isOfflineError(error)) {
-      console.warn('Non-fatal Firestore slot download notice:', error);
+    } else if (isOfflineError(error)) {
+      firestoreReadIssue = 'offline';
+    } else if (isPermissionError(error)) {
+      handleFirestoreError(error, OperationType.GET, slotPath);
+    } else {
+      console.warn('Firestore slot download notice:', error);
+    }
+  }
+
+  // 2. Fallback to Express server cache ONLY if Firestore could not be queried authoritatively
+  if (!firestoreAuthoritative) {
+    try {
+      const serverSlots = await fetchServerSlots(userId);
+      const slotRecord = serverSlots?.[String(slotId)];
+      if (slotRecord && typeof slotRecord.savePayload === 'string') {
+        const serverSavedAt =
+          typeof slotRecord.savedAt === 'number' && Number.isFinite(slotRecord.savedAt)
+            ? slotRecord.savedAt
+            : 0;
+        bestSavedAt = serverSavedAt;
+        bestPayload = slotRecord.savePayload;
+        source = 'server';
+      }
+    } catch {
+      // Ignore fallback server read errors
     }
   }
 
   if (!bestPayload) {
-    return false;
+    if (firestoreReadIssue === 'offline') {
+      return {
+        ok: false,
+        errorCode: 'offline',
+        errorMessage: 'Koneksi ke Cloud Google sedang offline.',
+      };
+    }
+    if (firestoreReadIssue === 'quota') {
+      return {
+        ok: false,
+        errorCode: 'quota',
+        errorMessage: 'Batas baca Cloud Firestore sementara tercapai.',
+      };
+    }
+    return {
+      ok: false,
+      errorCode: 'not-found',
+      errorMessage: `Slot ${slotId} belum memiliki simpanan di Cloud Google.`,
+    };
   }
 
   try {
@@ -373,13 +544,21 @@ export async function downloadSlotFromCloud(
       savedAt: resolvedSavedAt,
       ownerUid: userId,
     });
-    if (fromFirestore && bestMeta && resolvedSavedAt > serverSavedAt) {
+    if (source === 'firestore' && bestMeta) {
       void uploadSlotToServer(userId, slotId, resolvedSavedAt, bestPayload, bestMeta);
     }
-    return true;
+    return {
+      ok: true,
+      source,
+      savedAt: resolvedSavedAt,
+    };
   } catch (err) {
     console.warn(`[Sync] Failed to parse downloaded slot ${slotId}:`, err);
-    return false;
+    return {
+      ok: false,
+      errorCode: 'parse-error',
+      errorMessage: `File simpanan Slot ${slotId} dari Cloud tidak valid.`,
+    };
   }
 }
 
@@ -387,29 +566,39 @@ export async function deleteCloudSlot(
   userId: string,
   slotId: SaveSlotId
 ): Promise<boolean> {
-  // Delete from server
   await deleteSlotFromServer(userId, slotId);
 
-  // Delete from Firestore if write quota allows
-  if (!isFirestoreWritePaused()) {
-    try {
-      const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
-      await deleteDoc(slotDocRef);
-    } catch (error) {
-      if (isQuotaError(error)) {
-        markFirestoreWriteQuotaExceeded();
-      } else {
-        console.warn('Non-fatal Firestore slot delete notice:', error);
-      }
-    }
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return false;
   }
 
-  return true;
+  clearFirestoreWriteCooldown();
+  await ensureFirestoreOnline();
+
+  const slotPath = `users/${userId}/slots/slot_${slotId}`;
+  try {
+    const slotDocRef = doc(db, 'users', userId, 'slots', `slot_${slotId}`);
+    await deleteDoc(slotDocRef);
+    return true;
+  } catch (error) {
+    if (isQuotaError(error)) {
+      markFirestoreWriteQuotaExceeded();
+      return false;
+    }
+    if (isOfflineError(error)) {
+      return false;
+    }
+    if (isPermissionError(error)) {
+      handleFirestoreError(error, OperationType.DELETE, slotPath);
+    }
+    console.warn('Firestore slot delete notice:', error);
+    return false;
+  }
 }
 
 export async function syncAllSlotsWithCloud(
   userId: string,
-  options?: { forceRetryWrites?: boolean }
+  options?: { forceRetryWrites?: boolean; forceRefresh?: boolean }
 ): Promise<{
   syncedCount: number;
   downloadedCount: number;
@@ -424,39 +613,14 @@ export async function syncAllSlotsWithCloud(
   await ensureFirestoreOnline();
 
   const cloudSlots = createEmptyCloudSlots();
-  // Map of slotId -> { savedAt, savePayload, meta }
   const remoteSlotsBySlot = new Map<
     SaveSlotId,
     { savedAt: number; savePayload: string; meta?: Partial<CloudSlotMetadata> }
   >();
-  const serverSavedAtBySlot = new Map<SaveSlotId, number>();
 
-  // Step 1: Read from Server Cloud Storage (Fast cache)
-  try {
-    const serverSlots = await fetchServerSlots(userId);
-    if (serverSlots) {
-      for (const [key, record] of Object.entries(serverSlots)) {
-        const sId = Number(key) as SaveSlotId;
-        if ((sId === 1 || sId === 2 || sId === 3) && typeof record.savePayload === 'string') {
-          const sAt =
-            typeof record.savedAt === 'number' && Number.isFinite(record.savedAt)
-              ? record.savedAt
-              : 0;
-          serverSavedAtBySlot.set(sId, sAt);
-          remoteSlotsBySlot.set(sId, {
-            savedAt: sAt,
-            savePayload: record.savePayload,
-            meta: record.meta as Partial<CloudSlotMetadata>,
-          });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[Sync] Server slots fetch notice:', err);
-  }
-
-  // Step 2: ALWAYS read from Firestore (never block reads on write-pause state)
   let firestoreReadIssue: 'quota' | 'offline' | 'error' | null = null;
+  let firestoreAuthoritative = false;
+
   const applyFirestoreDoc = (docId: string, d: Record<string, unknown>) => {
     const rawSlotId = d.slotId;
     const docSlotMatch = /^slot_([123])$/.exec(docId);
@@ -476,7 +640,6 @@ export async function syncAllSlotsWithCloud(
 
     const fsSavedAt =
       typeof d.savedAt === 'number' && Number.isFinite(d.savedAt) ? d.savedAt : 0;
-    const existing = remoteSlotsBySlot.get(sId);
     const resolvedMeta: CloudSlotMetadata = {
       slotId: sId,
       exists: true,
@@ -494,24 +657,35 @@ export async function syncAllSlotsWithCloud(
       sceneName: typeof d.sceneName === 'string' ? d.sceneName : undefined,
     };
 
-    if (!existing || fsSavedAt >= existing.savedAt) {
-      remoteSlotsBySlot.set(sId, {
-        savedAt: fsSavedAt,
-        savePayload: rawPayload,
-        meta: resolvedMeta,
-      });
-    }
+    remoteSlotsBySlot.set(sId, {
+      savedAt: fsSavedAt,
+      savePayload: rawPayload,
+      meta: resolvedMeta,
+    });
 
-    // Warm server cache if server didn't have this Firestore save or had an older copy
-    const serverSavedAt = serverSavedAtBySlot.get(sId);
-    if (serverSavedAt === undefined || fsSavedAt > serverSavedAt) {
-      void uploadSlotToServer(userId, sId, fsSavedAt || Date.now(), rawPayload, resolvedMeta);
-    }
+    // Warm local Express cache
+    void uploadSlotToServer(userId, sId, fsSavedAt || Date.now(), rawPayload, resolvedMeta);
   };
 
+  // Step 1: Query authoritative Firestore slots collection
+  const slotsColPath = `users/${userId}/slots`;
   try {
     const colRef = collection(db, 'users', userId, 'slots');
-    const snap = await getDocs(colRef);
+    let snap;
+    if (options?.forceRefresh) {
+      try {
+        snap = await getDocsFromServer(colRef);
+      } catch (serverErr) {
+        if (isOfflineError(serverErr)) {
+          snap = await getDocs(colRef);
+        } else {
+          throw serverErr;
+        }
+      }
+    } else {
+      snap = await getDocs(colRef);
+    }
+    firestoreAuthoritative = true;
     snap.forEach((docSnap) => {
       applyFirestoreDoc(docSnap.id, docSnap.data() as Record<string, unknown>);
     });
@@ -522,25 +696,56 @@ export async function syncAllSlotsWithCloud(
     } else if (isOfflineError(error)) {
       firestoreReadIssue = 'offline';
       console.warn('Firestore offline during sync.');
+    } else if (isPermissionError(error)) {
+      handleFirestoreError(error, OperationType.LIST, slotsColPath);
     } else {
       firestoreReadIssue = 'error';
       console.warn('Firestore list sync notice, trying direct slot getDoc fallback:', error);
-      // Fallback: try reading slot_1..slot_3 directly by document ID
-      let anyDirectOk = false;
+      let directSuccessCount = 0;
       for (const sId of SAVE_SLOT_IDS) {
         try {
           const singleSnap = await getDoc(doc(db, 'users', userId, 'slots', `slot_${sId}`));
           if (singleSnap.exists()) {
             applyFirestoreDoc(singleSnap.id, singleSnap.data() as Record<string, unknown>);
           }
-          anyDirectOk = true;
+          directSuccessCount++;
         } catch {
           // Keep checking remaining slots
         }
       }
-      if (anyDirectOk) {
+      if (directSuccessCount === SAVE_SLOT_IDS.length) {
+        firestoreAuthoritative = true;
         firestoreReadIssue = null;
       }
+    }
+  }
+
+  // Step 2: Only use Express server cache if Firestore could NOT be queried authoritatively
+  if (!firestoreAuthoritative) {
+    try {
+      const serverSlots = await fetchServerSlots(userId);
+      if (serverSlots) {
+        for (const [key, record] of Object.entries(serverSlots)) {
+          const sId = Number(key) as SaveSlotId;
+          if (
+            (sId === 1 || sId === 2 || sId === 3) &&
+            typeof record.savePayload === 'string' &&
+            !remoteSlotsBySlot.has(sId)
+          ) {
+            const sAt =
+              typeof record.savedAt === 'number' && Number.isFinite(record.savedAt)
+                ? record.savedAt
+                : 0;
+            remoteSlotsBySlot.set(sId, {
+              savedAt: sAt,
+              savePayload: record.savePayload,
+              meta: record.meta as Partial<CloudSlotMetadata>,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore server cache errors
     }
   }
 
@@ -565,22 +770,23 @@ export async function syncAllSlotsWithCloud(
 
   let downloadedCount = 0;
   let uploadedCount = 0;
+  let uploadErrorMsg: string | null = null;
 
-  // Step 3: Reconcile each slot between local and remote
+  // Step 3: Reconcile each slot safely between local and remote
   for (const slotId of SAVE_SLOT_IDS) {
     const local = readRawSaveSlot(slotId);
     const remote = remoteSlotsBySlot.get(slotId);
+    const isUntouchedGuestSave =
+      Boolean(local) &&
+      !local?.ownerUid &&
+      (local?.year ?? 1) === 1 &&
+      (local?.dayInSeason ?? 1) === 1 &&
+      (local?.xp ?? 0) === 0;
 
     if (remote && typeof remote.savePayload === 'string') {
       const remoteSavedAt = remote.savedAt || 0;
       const localBelongsToOtherAccount =
         Boolean(local?.ownerUid) && local?.ownerUid !== userId;
-      const isUntouchedGuestSave =
-        Boolean(local) &&
-        !local?.ownerUid &&
-        (local?.year ?? 1) === 1 &&
-        (local?.dayInSeason ?? 1) === 1 &&
-        (local?.xp ?? 0) === 0;
       const localSavedAt =
         local && typeof local.savedAt === 'number' && Number.isFinite(local.savedAt)
           ? local.savedAt
@@ -613,75 +819,60 @@ export async function syncAllSlotsWithCloud(
         } catch (err) {
           console.warn(`[Sync] Failed to parse remote slot ${slotId}:`, err);
         }
-      } else if (localSavedAt > remoteSavedAt && (!local.ownerUid || local.ownerUid === userId)) {
-        // Local is newer -> Upload to Cloud
-        const ok = await uploadSlotToCloud(userId, slotId, local);
-        if (ok) {
-          cloudSlots[slotId] = {
-            slotId,
-            exists: true,
-            savedAt: localSavedAt,
-            playerName: local.playerName,
-            farmName: local.farmName,
-            saveDisplayName:
-              local.playerName && local.farmName
-                ? formatSaveFileDisplayName(local.playerName, local.farmName)
-                : undefined,
-            level: getPlayerLevel(typeof local.xp === 'number' ? local.xp : 0),
-            gold: typeof local.gold === 'number' ? local.gold : 0,
-            year: typeof local.year === 'number' ? local.year : 1,
-            season: local.season,
-            seasonLabel: local.season && SEASONS[local.season]?.name,
-            dayInSeason: typeof local.dayInSeason === 'number' ? local.dayInSeason : 1,
-            sceneName: local.scene && SCENE_MAPS[local.scene]?.name,
-          };
+      } else if (localSavedAt > remoteSavedAt && local.ownerUid === userId) {
+        // Only auto-upload over existing remote if local explicitly belongs to this same userId!
+        // Guest local saves (!local.ownerUid) must NEVER silently overwrite an existing Cloud save.
+        const uploadRes = await uploadSlotToCloud(userId, slotId, local, {
+          forceRetryWrites: options?.forceRetryWrites,
+        });
+        if (uploadRes.firestoreOk) {
+          cloudSlots[slotId] = buildCloudSlotMetadata(slotId, local, localSavedAt);
           uploadedCount++;
+        } else if (uploadRes.errorMessage && !uploadErrorMsg) {
+          uploadErrorMsg = uploadRes.errorMessage;
         }
       }
-    } else if (local && (!local.ownerUid || local.ownerUid === userId)) {
-      // Local exists but not on remote -> Upload to Cloud
-      const ok = await uploadSlotToCloud(userId, slotId, local);
-      if (ok) {
+    } else if (
+      local &&
+      (local.ownerUid === userId || (!local.ownerUid && !isUntouchedGuestSave))
+    ) {
+      // Cloud slot is empty and local has real progress (or belongs to user) -> Upload to Cloud
+      const uploadRes = await uploadSlotToCloud(userId, slotId, local, {
+        forceRetryWrites: options?.forceRetryWrites,
+      });
+      if (uploadRes.firestoreOk) {
         const localSavedAt =
           typeof local.savedAt === 'number' && Number.isFinite(local.savedAt)
             ? local.savedAt
             : Date.now();
-        cloudSlots[slotId] = {
-          slotId,
-          exists: true,
+        writeStoredSavePayload(slotId, {
+          ...local,
           savedAt: localSavedAt,
-          playerName: local.playerName,
-          farmName: local.farmName,
-          saveDisplayName:
-            local.playerName && local.farmName
-              ? formatSaveFileDisplayName(local.playerName, local.farmName)
-              : undefined,
-          level: getPlayerLevel(typeof local.xp === 'number' ? local.xp : 0),
-          gold: typeof local.gold === 'number' ? local.gold : 0,
-          year: typeof local.year === 'number' ? local.year : 1,
-          season: local.season,
-          seasonLabel: local.season && SEASONS[local.season]?.name,
-          dayInSeason: typeof local.dayInSeason === 'number' ? local.dayInSeason : 1,
-          sceneName: local.scene && SCENE_MAPS[local.scene]?.name,
-        };
+          ownerUid: userId,
+        });
+        cloudSlots[slotId] = buildCloudSlotMetadata(slotId, local, localSavedAt);
         uploadedCount++;
+      } else if (uploadRes.errorMessage && !uploadErrorMsg) {
+        uploadErrorMsg = uploadRes.errorMessage;
       }
     }
   }
 
   const writePaused = isFirestoreWritePaused();
   const syncedCount = downloadedCount + uploadedCount;
-  let message = 'Semua slot simpanan sudah sinkron dengan Akun Google.';
+  let message = 'Semua slot simpanan sudah sinkron dengan Cloud Google.';
   if (downloadedCount > 0 && uploadedCount > 0) {
-    message = `${downloadedCount} slot dimuat & ${uploadedCount} slot diunggah ke Cloud Akun Google.`;
+    message = `${downloadedCount} slot dimuat & ${uploadedCount} slot disimpan ke Cloud Google.`;
   } else if (downloadedCount > 0) {
-    message = `${downloadedCount} slot simpanan dimuat dari Cloud Akun Google.`;
+    message = `${downloadedCount} slot simpanan dimuat dari Cloud Google.`;
   } else if (uploadedCount > 0) {
-    message = `${uploadedCount} slot simpanan berhasil disimpan ke Cloud Akun Google.`;
+    message = `${uploadedCount} slot simpanan berhasil disimpan ke Cloud Google.`;
+  } else if (uploadErrorMsg) {
+    message = uploadErrorMsg;
   } else if (firestoreReadIssue === 'offline') {
     message = 'Koneksi ke Cloud Google sedang offline. Periksa jaringan lalu klik Sinkronkan.';
   } else if (firestoreReadIssue === 'quota') {
-    message = 'Batas akses Cloud Google sementara penuh. Coba sinkronkan lagi beberapa menit lagi.';
+    message = 'Batas akses Cloud Google sementara penuh. Coba sinkronkan lagi beberapa saat lagi.';
   } else if (firestoreReadIssue === 'error') {
     message = 'Gagal membaca data dari Cloud Google. Klik Sinkronkan untuk mencoba ulang.';
   }

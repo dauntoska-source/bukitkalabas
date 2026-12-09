@@ -3,7 +3,7 @@ import { SceneId, SoldAssetsState, WorldObject } from '../types/game';
 export const TILE_SIZE = 48;
 
 export type TileKind =
-  | 'GRASS' | 'DARK_GRASS' | 'DIRT_PATH' | 'STONE_ROAD' | 'PAVED_ROCK' | 'PLAZA_GRASS' | 'FARM_ZONE' | 'VOLCANIC_ZONE'
+  | 'GRASS' | 'DARK_GRASS' | 'DIRT_PATH' | 'STONE_ROAD' | 'ASPHALT_ROAD' | 'PAVED_ROCK' | 'PLAZA_GRASS' | 'FARM_ZONE' | 'VOLCANIC_ZONE'
   | 'WATER' | 'RIVER_WATER' | 'OCEAN_WATER' | 'BEACH_SAND' | 'TAMBAK_POND' | 'RIVER_BANK' | 'WOOD_BRIDGE' | 'MOUNTAIN_ROCK' | 'MOUNTAIN_MOSS'
   | 'CLIFF_HILL' | 'CLIFF_MOSS' | 'PEAK_CLIFF' | 'MYSTERIOUS_CAVE' | 'FENCE' | 'IRON_FENCE' | 'WALL'
   | 'LAB_FLOOR' | 'HOUSE_ROOF' | 'HOUSE_WALL' | 'DOOR' | 'WELL'
@@ -123,8 +123,8 @@ function buildFarmMap(): SceneMap {
   fillEllipse(g, 7.2, 33.0, 5.2, 4.2, 'DARK_GRASS', ['GRASS']);
   fillEllipse(g, 29.0, 35.5, 5.8, 2.8, 'DARK_GRASS', ['GRASS']);
 
-  // Central N-S Stone Road (tx: 14..15) descending down south cliff stairs into AREA 3A
-  fillRect(g, 14, 0, 15, 41, 'STONE_ROAD');
+  // Central N-S 2-lane Asphalt Road (tx: 14..15) descending down south cliff stairs into AREA 3A
+  fillRect(g, 14, 0, 15, 41, 'ASPHALT_ROAD');
 
   // Farmhouse (tx: 3..8, ty: 2..5), Well (tx: 10..11, ty: 3..4) & front courtyard
   fillRect(g, 3, 2, 8, 3, 'HOUSE_ROOF');
@@ -289,20 +289,20 @@ function buildAlunAlunDistrictTiles(): TileKind[][] {
   }
 
   // 1) West connection (to AREA 4B at ty: 12..13) & South connector (ty: 24..41) to Area 0
-  fillRect(g, 0, 12, 21, 13, 'PAVED_ROCK');
-  fillRect(g, 14, 22, 21, 23, 'PAVED_ROCK');
-  fillRect(g, 14, 24, 15, 41, 'PAVED_ROCK');
+  fillRect(g, 0, 12, 21, 13, 'ASPHALT_ROAD');
+  fillRect(g, 14, 22, 21, 23, 'ASPHALT_ROAD');
+  fillRect(g, 14, 24, 15, 41, 'ASPHALT_ROAD');
 
-  // Stone apron & footpath from downward road (tx: 14..15) east to PT3 front door (tx: 13..20, ty: 30)
-  fillRect(g, 14, 30, 20, 30, 'PAVED_ROCK');
+  // Stone apron & footpath from downward road (tx: 14..15) east to PT3 front door (tx: 16..20, ty: 30)
+  fillRect(g, 16, 30, 20, 30, 'PAVED_ROCK');
 
   // 2) North connection (to Area 1B at tx: 32..33)
-  fillRect(g, 32, 0, 33, 11, 'PAVED_ROCK');
+  fillRect(g, 32, 0, 33, 11, 'ASPHALT_ROAD');
 
   // 3) East connection across bridge & eastern lawn climbing stairs at ty: 23..24 to Orchard
-  fillRect(g, 34, 12, 76, 13, 'PAVED_ROCK');
-  fillRect(g, 75, 12, 76, 24, 'PAVED_ROCK');
-  fillRect(g, 75, 23, 83, 24, 'PAVED_ROCK');
+  fillRect(g, 34, 12, 76, 13, 'ASPHALT_ROAD');
+  fillRect(g, 75, 12, 76, 24, 'ASPHALT_ROAD');
+  fillRect(g, 75, 23, 83, 24, 'ASPHALT_ROAD');
 
   // East river entering from Orchard escarpment at ty: 3..4 (tx: 83 -> west above Swalayan & Balai Desa to tx: 17),
   // crossing north road via wooden bridge (tx: 32..33), branching straight south along tx: 63..65 to Area 2A (tx: 21..23),
@@ -385,9 +385,9 @@ function buildArea1DMap(): SceneMap {
   fillEllipse(g, 11.5, 34.5, 6.2, 3.8, 'DARK_GRASS', ['GRASS']);
   fillEllipse(g, 73.5, 34.5, 6.2, 3.8, 'DARK_GRASS', ['GRASS']);
 
-  // Stone road aligned straight with Area 1A north road (tx: 32..33, ty: 41) up to ty: 26..27, turning west to tx: 1
-  fillRect(g, 32, 26, 33, 41, 'PAVED_ROCK');
-  fillRect(g, 1, 26, 33, 27, 'PAVED_ROCK');
+  // 2-lane asphalt road aligned straight with Area 1A north road (tx: 32..33, ty: 41) up to ty: 26..27, turning west to tx: 1
+  fillRect(g, 32, 26, 33, 41, 'ASPHALT_ROAD');
+  fillRect(g, 1, 26, 33, 27, 'ASPHALT_ROAD');
 
   // Continuous river flowing west from Area 1C Lab waterfall (tx: 83, ty: 14..16),
   // curving smoothly southwest on the west side to exit at Area 4B (tx: 0, ty: 21..23)
@@ -545,9 +545,9 @@ function buildOrchardMap(): SceneMap {
   fillEllipse(g, 5.2, 36.5, 4.2, 3.2, 'DARK_GRASS', ['GRASS']);
   fillEllipse(g, 4.8, 16.0, 3.2, 3.8, 'DARK_GRASS', ['GRASS']);
 
-  // Stone roads: West entrance from Area 1A (ty: 23..24 -> tx: 0..25) & N-S avenue to Lab (tx: 24..25)
-  fillRect(g, 0, 23, 25, 24, 'STONE_ROAD');
-  fillRect(g, 24, 0, 25, 35, 'STONE_ROAD');
+  // 2-lane asphalt roads: West entrance from Area 1A (ty: 23..24 -> tx: 0..25) & N-S avenue to Lab (tx: 24..25)
+  fillRect(g, 0, 23, 25, 24, 'ASPHALT_ROAD');
+  fillRect(g, 24, 0, 25, 35, 'ASPHALT_ROAD');
 
   // Four volcanic plot blocks (+8, +7) separated cleanly around crossroads
   fillRect(g, 12, 12, 21, 20, 'VOLCANIC_ZONE');
@@ -608,9 +608,9 @@ function buildLabMap(): SceneMap {
   // Spacious Lab compound enclosed by wrought-iron fence (tx: 16..33, ty: 9..22)
   fillRect(g, 17, 10, 32, 21, 'GRASS');
   fillRect(g, 18, 16, 31, 19, 'LAB_FLOOR');
-  fillRect(g, 20, 20, 29, 21, 'STONE_ROAD');
-  fillRect(g, 24, 16, 25, 41, 'STONE_ROAD');
-  fillRect(g, 23, 23, 26, 26, 'STONE_ROAD');
+  fillRect(g, 20, 20, 29, 21, 'ASPHALT_ROAD');
+  fillRect(g, 24, 16, 25, 41, 'ASPHALT_ROAD');
+  fillRect(g, 23, 23, 26, 26, 'ASPHALT_ROAD');
 
   // Iron fence perimeter with 2-tile central gateway at tx: 24..25, ty: 22
   fillRect(g, 16, 9, 33, 9, 'IRON_FENCE');
@@ -774,8 +774,8 @@ function buildArea3AMap(): SceneMap {
   fillEllipse(g, 56.0, 17.2, 3.5, 1.1, 'DARK_GRASS', ['GRASS']);
   fillEllipse(g, 78.5, 14.6, 6.2, 2.2, 'DARK_GRASS', ['GRASS']);
 
-  // Stone avenue continuing straight south from Area 0 cliff stairs (tx: 65..66, ty: 0..18) down to ocean pier
-  fillRect(g, 65, 0, 66, 18, 'STONE_ROAD');
+  // 2-lane asphalt avenue continuing straight south from Area 0 cliff stairs (tx: 65..66, ty: 0..18) down to ocean pier
+  fillRect(g, 65, 0, 66, 18, 'ASPHALT_ROAD');
 
   // Dike footpaths & former tambak embankments aligned with Area 0 road (65..66) & outfall (70..72)
   fillRect(g, 46, 8, 64, 8, 'DIRT_PATH');
@@ -972,7 +972,7 @@ function buildArea3AWestMap(): SceneMap {
   // Pertigaan (T-junction) aligned with Area 1A west road (tx: 20..21, ty: 54..55)
   fillRect(g, 20, 2, 21, 53, 'DIRT_PATH');
   fillRect(g, 20, 56, 21, 83, 'DIRT_PATH');
-  fillRect(g, 20, 54, 41, 55, 'PAVED_ROCK');
+  fillRect(g, 20, 54, 41, 55, 'ASPHALT_ROAD');
 
   // Ternak Seno Complex in middle Area 4B (tx: 22..37, ty: 29..43)
   // 1. Connecting dirt lane from main N-S road to Ternak Seno yard
@@ -1001,6 +1001,35 @@ function buildArea3AWestMap(): SceneMap {
   fillRect(g, pj.tx1, pj.ty2 + 1, pj.tx2, pj.ty2 + 1, 'DIRT_PATH');
   fillRect(g, pj.tx1, pj.ty1, pj.tx2, pj.ty1, 'HOUSE_ROOF');
   fillRect(g, pj.tx1, pj.ty1 + 1, pj.tx2, pj.ty2, 'HOUSE_WALL');
+
+  // 5. Dua Petak Lahan Pertanian 6x8 Berdampingan di Selatan Jalan Aspal Area 4B
+  // Jalan setapak inspeksi tengah & akses langsung dari jalan aspal (tx: 25..26, tx: 29..30, tx: 33..34)
+  fillRect(g, 29, 56, 30, 66, 'DIRT_PATH');
+  fillRect(g, 25, 56, 26, 57, 'DIRT_PATH');
+  fillRect(g, 33, 56, 34, 57, 'DIRT_PATH');
+
+  // Blok Barat (6x8 tile: tx: 23..28, ty: 58..65)
+  fillRect(g, 23, 58, 28, 65, 'FARM_ZONE');
+
+  // Blok Timur (6x8 tile: tx: 31..36, ty: 58..65)
+  fillRect(g, 31, 58, 36, 65, 'FARM_ZONE');
+
+  // Pagar pembatas perimeter luar dengan bukaan gerbang masuk yang lega
+  fillRect(g, 22, 58, 22, 65, 'FENCE');
+  fillRect(g, 37, 58, 37, 65, 'FENCE');
+  // Pagar utara dengan gerbang masuk terbuka di tx: 25..26 dan tx: 33..34
+  fillRect(g, 22, 57, 24, 57, 'FENCE');
+  fillRect(g, 27, 57, 28, 57, 'FENCE');
+  fillRect(g, 31, 57, 32, 57, 'FENCE');
+  fillRect(g, 35, 57, 37, 57, 'FENCE');
+  // Pagar selatan
+  fillRect(g, 22, 66, 28, 66, 'FENCE');
+  fillRect(g, 31, 66, 37, 66, 'FENCE');
+  // Pagar lorong tengah (tx: 29 dan tx: 30) dengan bukaan gerbang samping di ty: 61..62
+  fillRect(g, 29, 58, 29, 60, 'FENCE');
+  fillRect(g, 29, 63, 29, 65, 'FENCE');
+  fillRect(g, 30, 58, 30, 60, 'FENCE');
+  fillRect(g, 30, 63, 30, 65, 'FENCE');
 
   // Continuous River: Westward from east cliff (tx: 41, ty: 21..23) -> Bridge over dirt road -> Turn south to AREA 4A (tx: 11..13, ty: 83)
   for (let tx = 13; tx <= 41; tx++) {
@@ -1218,7 +1247,7 @@ export function getNormalizedSoldAssets(
   };
 }
 
-export function getFarmZonePlotCoords(zoneKey: FarmZoneAssetKey): Array<{ tx: number; ty: number }> {
+function getFarmZonePlotCoords(zoneKey: FarmZoneAssetKey): Array<{ tx: number; ty: number }> {
   const z = FARM_LAND_ZONES[zoneKey];
   const coords: Array<{ tx: number; ty: number }> = [];
   for (let ty = z.ty1; ty <= z.ty2; ty++) {
@@ -1399,7 +1428,7 @@ export function createArea1AObjects(startSeq = 6000): WorldObject[] {
     [48, 14], [57, 15], [70, 16], [78, 15],
     [46, 28], [56, 29], [69, 29], [78, 29],
     [50, 37], [60, 36], [72, 37], [79, 36],
-    [22, 9], [40, 23], [49, 23],
+    [22, 9], [47, 20], [49, 23],
   ];
   return coords.map(([x, y], i) => makeObj('AREA_1A', x, y, 'TREE', `obj_${startSeq + i}`, '', 'Pohon Perindang Alun-Alun'));
 }
@@ -1440,7 +1469,7 @@ export function createArea1DObjects(startSeq = 7000): WorldObject[] {
   return out;
 }
 
-export function createKebunAtasObjects(startSeq = 500): WorldObject[] {
+function createKebunAtasObjects(startSeq = 500): WorldObject[] {
   const out: WorldObject[] = [];
   let n = startSeq;
   // Area 1D: 2x Kalabas trees (16 -> 32)
@@ -1476,7 +1505,7 @@ export function spawnFallenKalabasDrops(existingObjs: WorldObject[], startSeq = 
   return out;
 }
 
-export function createLabSceneObjects(startSeq = 2000): WorldObject[] {
+function createLabSceneObjects(startSeq = 2000): WorldObject[] {
   // Area 1C (Lab PT TMD): Spaced Kalabas trees with wide walking aisles (no diagonal pinch traps)
   const coords: [number, number][] = [
     [10, 9], [13, 12], [10, 18], [13, 21], [10, 25], [14, 31],
@@ -1541,33 +1570,54 @@ export function createArea3AWestObjects(startSeq = 9000): WorldObject[] {
   const out: WorldObject[] = [];
   let n = startSeq;
   const trees: [number, number][] = [
-    [10, 18], [18, 18], [29, 18], [26, 26], [16, 32], [38, 37], [18, 42], [16, 49], [31, 49], [16, 62], [29, 64],
-    [5, 6], [14, 7], [31, 7], [36, 15], [6, 42], [37, 45], [6, 72], [34, 76], [26, 78],
+    // Valley perimeter & existing landmark trees (clear of twin 6x8 farm plots tx:22..37, ty:56..66)
+    [10, 18], [18, 18], [29, 18], [16, 49], [16, 62],
+    [5, 6], [14, 7], [31, 7], [36, 15], [6, 42], [6, 72], [34, 76], [26, 78],
+    // Dense natural shade grove north of Pak Seno's house & kandang (ty: 26..28)
+    [23, 26], [26, 26], [29, 26], [32, 26], [35, 26], [38, 26],
+    [24, 28], [27, 28], [31, 28], [34, 28], [37, 28], [39, 28],
+    // Dense eastern woodland flank right behind/beside Pak Seno's house (tx: 38..39, west of cliff)
+    [38, 30], [39, 32], [38, 34], [39, 36], [38, 37], [39, 39], [38, 41], [39, 43], [38, 45], [39, 47], [37, 48],
+    // Southern shade grove below Pak Seno's house & kandang (clear of Pak Seno patrol tx:30..36, ty:35..41 & KBT1/Pos Jaga)
+    [32, 43], [35, 43], [37, 43],
+    [31, 46], [34, 46], [37, 46],
+    [23, 45], [26, 45], [29, 45],
+    [25, 48], [28, 48], [31, 49],
+    // Western flank beside kandang & across main dirt road (tx: 15..22, clear of river & road)
+    [22, 32], [22, 36], [22, 40], [22, 44],
+    [16, 28], [18, 30], [16, 32], [18, 35], [16, 38], [18, 42], [16, 45], [18, 48],
+    // Framing trees around the twin 6x8 southern farm plots (tx: 22..37, ty: 56..66 kept open)
+    [18, 67], [24, 69], [31, 69], [38, 61], [39, 66],
   ];
+  const occupied = new Set<string>();
   for (const [x, y] of trees) {
+    occupied.add(`${x}:${y}`);
     out.push(makeObj('AREA_3A_WEST', x, y, 'TREE', `obj_${n++}`, '', 'Pohon Lembah'));
   }
+
+  const isBlockedByFarmOrTree = (x: number, y: number) =>
+    occupied.has(`${x}:${y}`) || (x >= 22 && x <= 37 && y >= 56 && y <= 66);
 
   // Abundant wild grass (Rumput Liar) blanketing the vast pasture around Ternak Seno
   const weeds: [number, number][] = [
     // North & south valley weeds
-    [8, 12], [19, 60], [24, 65], [7, 56], [30, 72],
+    [8, 12], [19, 60], [7, 56], [30, 72],
     // North meadow (above Ternak Seno, below river bank)
-    [23, 26], [28, 26], [31, 26], [34, 26], [37, 26],
+    [28, 26], [31, 26], [34, 26], [37, 26],
     [22, 27], [25, 27], [27, 27], [30, 27], [33, 27], [36, 27], [38, 27],
-    [24, 28], [29, 28], [32, 28], [35, 28], [37, 28],
+    [29, 28], [32, 28], [35, 28],
     // East & right-side ranch meadow (around Ternak Seno building)
-    [38, 30], [38, 32], [38, 34], [38, 39], [38, 41], [38, 43],
+    [38, 32], [38, 39], [38, 43],
     [32, 38], [34, 38], [36, 38],
     [31, 40], [33, 40], [35, 40], [37, 40],
     [32, 42], [34, 42], [36, 42],
     [31, 44], [33, 44], [35, 44], [38, 46],
     // South ranch pasture (below elongated kandang & building, clear of KBT1)
-    [22, 44], [24, 44], [26, 44], [28, 44],
-    [23, 45], [25, 45], [27, 45], [32, 45], [34, 45],
+    [24, 44], [26, 44], [28, 44],
+    [25, 45], [27, 45], [32, 45], [34, 45],
     [22, 46], [24, 46], [26, 46], [28, 46], [30, 46], [33, 46], [36, 46],
     [23, 47], [25, 47], [27, 47], [29, 47], [31, 47], [35, 47], [38, 48],
-    [22, 48], [26, 48], [28, 48], [34, 48], [36, 49], [28, 50],
+    [22, 48], [26, 48], [34, 48], [36, 49], [28, 50],
     // West pasture across the dirt road beside Ternak Seno
     [15, 27], [17, 27], [18, 28], [16, 29], [19, 30],
     [15, 31], [17, 33], [19, 34], [16, 35], [18, 36],
@@ -1575,14 +1625,17 @@ export function createArea3AWestObjects(startSeq = 9000): WorldObject[] {
     [17, 44], [19, 45], [16, 46], [18, 47], [15, 50],
   ];
   for (const [x, y] of weeds) {
+    if (isBlockedByFarmOrTree(x, y)) continue;
+    occupied.add(`${x}:${y}`);
     out.push(makeObj('AREA_3A_WEST', x, y, 'WEED', `obj_${n++}`));
   }
 
   const stones: [number, number][] = [
-    [22, 26], [16, 38], [29, 45], [16, 65], [26, 60],
+    [22, 26], [16, 39], [28, 45], [16, 65], [19, 64],
     [28, 10], [8, 32], [32, 68], [16, 78],
   ];
   for (const [x, y] of stones) {
+    if (isBlockedByFarmOrTree(x, y)) continue;
     out.push({ ...makeObj('AREA_3A_WEST', x, y, 'FORAGE', `obj_${n++}`, 'batu_alam', 'Batu'), quantity: 1 });
   }
   return out;

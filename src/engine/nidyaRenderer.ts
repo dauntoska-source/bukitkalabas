@@ -17,25 +17,25 @@ import type { FacingDir } from './renderer';
 import { getRobotTanahDrawWidth } from './robotRenderer';
 
 export const NIDYA_SPRITE_URL = '/assets/aistudio/Nidya_1_789e413e.png';
-export const NIDYA_SHEET_URL = '/assets/aistudio/Nidya_3_11fae745.png';
+const NIDYA_SHEET_URL = '/assets/aistudio/Nidya_3_11fae745.png';
 export const ROBOT_API_SPRITE_URL = '/assets/aistudio/Robot_Api_1_57799c2d.png';
-export const ROBOT_API_SHEET_URL = '/assets/aistudio/Robot_Api_3_724b37d9.png';
+const ROBOT_API_SHEET_URL = '/assets/aistudio/Robot_Api_3_724b37d9.png';
 
-export const NIDYA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — persis sama dengan Player & Vidia
-export const ROBOT_API_WIDTH_RATIO = 1.8; // 1.8x lebar Robot Tanah
+const NIDYA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — persis sama dengan Player & Vidia
+const ROBOT_API_WIDTH_RATIO = 1.8; // 1.8x lebar Robot Tanah
 
-export const NIDYA_TIME_LAB_START = 960; // 16:00 tiba di Lab PT TMD (Area 1C)
-export const NIDYA_TIME_DEPART_LAB = 990; // 16:30 mulai berjalan dari Lab PT TMD -> Vending -> Arcade
-export const NIDYA_TIME_VENDING_ARRIVE = 1090; // 18:10 tiba di Vending Machine TMD (Area 1A)
-export const NIDYA_TIME_ARCADE_PATROL = 1125; // 18:45 lanjut jalan antara Vending Machine & Arcade AVG by TMD
-export const NIDYA_TIME_DEPARTED = 1320; // 22:00 selesai & meninggalkan peta
+const NIDYA_TIME_LAB_START = 960; // 16:00 tiba di Lab PT TMD (Area 1C)
+const NIDYA_TIME_DEPART_LAB = 990; // 16:30 mulai berjalan dari Lab PT TMD -> Vending -> Arcade
+const NIDYA_TIME_VENDING_ARRIVE = 1090; // 18:10 tiba di Vending Machine TMD (Area 1A)
+const NIDYA_TIME_ARCADE_PATROL = 1125; // 18:45 lanjut jalan antara Vending Machine & Arcade AVG by TMD
+const NIDYA_TIME_DEPARTED = 1320; // 22:00 selesai & meninggalkan peta
 
-export const NIDYA_LAB_WAIT_POS = { x: 25.0, y: 18.8 };
-export const NIDYA_VENDING_WAIT_POS = {
+const NIDYA_LAB_WAIT_POS = { x: 25.0, y: 18.8 };
+const NIDYA_VENDING_WAIT_POS = {
   x: VENDING_MACHINE_FOOTPRINT.spawnX,
   y: VENDING_MACHINE_FOOTPRINT.spawnY + 0.15,
 };
-export const NIDYA_ARCADE_WAIT_POS = { x: 40.5, y: 22.8 };
+const NIDYA_ARCADE_WAIT_POS = { x: 40.5, y: 22.8 };
 
 const NIDYA_PATROL_WAYPOINTS: Array<{ x: number; y: number; face: FacingDir }> = [
   { x: NIDYA_ARCADE_WAIT_POS.x, y: NIDYA_ARCADE_WAIT_POS.y, face: 'UP' },
@@ -46,7 +46,7 @@ const NIDYA_PATROL_WAYPOINTS: Array<{ x: number; y: number; face: FacingDir }> =
   { x: 45.4, y: 22.8, face: 'LEFT' },
 ];
 
-export type NidyaPhaseKind =
+type NidyaPhaseKind =
   | 'ABSENT'
   | 'LAB_WAIT'
   | 'DEPART_LAB'
@@ -199,11 +199,11 @@ let nidyaLoadingPromise: Promise<NidyaRigBundle | null> | null = null;
 let cachedRobotApiRigs: RobotApiRigBundle | null = null;
 let robotApiLoadingPromise: Promise<RobotApiRigBundle | null> | null = null;
 
-export function isNidyaUnlocked(year: number, season: Season): boolean {
+function isNidyaUnlocked(year: number, season: Season): boolean {
   return isVidiaUnlocked(year, season);
 }
 
-export function isNidyaActiveAt(year: number, season: Season, timeMinutes: number): boolean {
+function isNidyaActiveAt(year: number, season: Season, timeMinutes: number): boolean {
   return (
     isNidyaUnlocked(year, season) &&
     timeMinutes >= NIDYA_TIME_LAB_START &&

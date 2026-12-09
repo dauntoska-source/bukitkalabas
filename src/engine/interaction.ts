@@ -3,6 +3,7 @@ import { isKbtSolidTile } from '../data/kbtStations';
 import { isVendingSolidTile } from '../data/vendingItems';
 import { InteractZone, isTileSolid, SCENE_MAPS } from './maps';
 
+export const MAX_INTERACTION_STEP_DIST = 2.0;
 const MAX_STEP_BOX_DIST = 1.0;
 const MAX_FISH_STEP_DIST = 1.35;
 

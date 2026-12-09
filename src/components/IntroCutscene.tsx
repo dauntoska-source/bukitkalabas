@@ -38,6 +38,13 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({
   }, [currentIndex]);
 
   useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = Math.max(0, Math.min(1, volume));
+    audio.muted = muted;
+  }, [volume, muted]);
+
+  useEffect(() => {
     const video = videoRef.current;
     const audio = audioRef.current;
     if (!video) return;
@@ -47,11 +54,6 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({
     // 2x faster than 0.25 -> 0.5 speed
     video.playbackRate = 0.5;
     video.muted = true; // Mute video native audio
-
-    if (audio) {
-      audio.volume = Math.max(0, Math.min(1, volume));
-      audio.muted = muted;
-    }
 
     const startPlayback = async () => {
       try {
@@ -88,7 +90,32 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({
       cancelled = true;
       window.removeEventListener('keydown', onKey);
     };
-  }, [currentIndex, volume, muted]);
+  }, [currentIndex]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const audio = audioRef.current;
+    return () => {
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignore media cleanup errors
+        }
+      }
+      if (audio) {
+        try {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        } catch {
+          // ignore media cleanup errors
+        }
+      }
+    };
+  }, []);
 
   const handleScreenClick = () => {
     const audio = audioRef.current;

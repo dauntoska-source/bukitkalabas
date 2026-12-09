@@ -11,7 +11,7 @@ const BASE_BAG_SLOTS = 9;
 export const SLOTS_PER_BAG_UPGRADE = 3;
 export const XP_SPEED_BONUS_MAX_PCT = 3;
 
-export interface PlayerLevelSpec {
+interface PlayerLevelSpec {
   level: number;
   title: string;
   minXp: number;
@@ -62,7 +62,7 @@ export function getMaxPlayerStat(level: number): number {
   return getPlayerLevelSpec(level).maxStat;
 }
 
-export function getXpProgressInLevel(xp: number): number {
+function getXpProgressInLevel(xp: number): number {
   const safeXp = Math.max(0, Number.isFinite(xp) ? xp : 0);
   const level = getPlayerLevel(safeXp);
   const minXp = getLevelMinXp(level);
@@ -790,7 +790,7 @@ Object.values(CROPS).forEach((crop) => {
   };
 });
 
-export const ONLINE_TAX_RATE = 0.15;
+const ONLINE_TAX_RATE = 0.15;
 
 export function getOnlineBuyPrice(baseBuyPrice: number): number {
   if (baseBuyPrice <= 0) return 0;

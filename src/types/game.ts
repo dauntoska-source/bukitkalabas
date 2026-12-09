@@ -22,6 +22,7 @@ export type GamePhase =
   | 'VENDING_OPEN'
   | 'VIDIA_OPEN'
   | 'NIDYA_OPEN'
+  | 'BU_NURWATI_OPEN'
   | 'SENO_OPEN'
   | 'WAHYU_OPEN'
   | 'BANG_DWI_OPEN'
@@ -29,6 +30,7 @@ export type GamePhase =
   | 'HARTO_RINI_OPEN'
   | 'PT3_OPEN'
   | 'ARCADE_OPEN'
+  | 'ENCYCLOPEDIA_OPEN'
   | 'MORNING_TRANSITION';
 
 type ItemCategory = 'TOOL' | 'WEAPON' | 'SEED' | 'CROP' | 'FORAGE' | 'FISH' | 'CONSUMABLE' | 'RESOURCE';

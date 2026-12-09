@@ -13,9 +13,9 @@ export type ArcadePartnerId =
   | 'teteh_tina'
   | 'harto_rini';
 
-export type ArcadePartnerRole = 'MELEE' | 'RANGED' | 'SUPPORT';
+type ArcadePartnerRole = 'MELEE' | 'RANGED' | 'SUPPORT';
 
-export interface ArcadePartnerSpec {
+interface ArcadePartnerSpec {
   id: ArcadePartnerId;
   name: string;
   categoryLabel: string;
@@ -168,7 +168,7 @@ export type ArcadeWeaponId =
   | 'tool_axe'
   | 'tool_scythe';
 
-export interface ArcadeWeaponSpec {
+interface ArcadeWeaponSpec {
   id: ArcadeWeaponId;
   slotKey: number;
   name: string;
@@ -252,7 +252,7 @@ export const ARCADE_ARENA_BOUNDS = {
 
 export type ArcadeGameMode = 'BATTLE_2V2';
 
-export type ArcadeMatchStatus = 'COUNTDOWN' | 'FIGHTING' | 'FINISHED';
+type ArcadeMatchStatus = 'COUNTDOWN' | 'FIGHTING' | 'FINISHED';
 
 export interface ArcadeFloatingText {
   id: string;

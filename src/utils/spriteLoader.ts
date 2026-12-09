@@ -1,5 +1,5 @@
 export const FARMER_IMAGE_URL = '/assets/aistudio/player_1_ada044b5.png';
-export const FARMER_SHEET_URL = '/assets/aistudio/player_3_c9e18a97.png';
+const FARMER_SHEET_URL = '/assets/aistudio/player_3_c9e18a97.png';
 
 export interface FarmerFrontBackPartRig {
   torsoHead: HTMLCanvasElement;
@@ -48,17 +48,14 @@ export interface FarmerSpriteRig {
   up: FarmerFrontBackPartRig;
   left: FarmerSideRig | null;
   right: FarmerSideRig | null;
-  // Compatibility aliases referencing front/back rigs
+  // Compatibility aliases referencing front rig
   torsoHead: HTMLCanvasElement;
-  torsoHeadBack: HTMLCanvasElement;
   leftArm: HTMLCanvasElement;
   rightArm: HTMLCanvasElement;
   leftUpperLeg: HTMLCanvasElement;
   leftFoot: HTMLCanvasElement;
-  leftFootBack: HTMLCanvasElement;
   rightUpperLeg: HTMLCanvasElement;
   rightFoot: HTMLCanvasElement;
-  rightFootBack: HTMLCanvasElement;
   width: number;
   height: number;
   leftShoulderX: number;
@@ -811,15 +808,12 @@ export function loadCleanFarmerSprite(): Promise<HTMLCanvasElement> {
         left: leftRig,
         right: rightRig,
         torsoHead: downRig.torsoHead,
-        torsoHeadBack: upRig.torsoHead,
         leftArm: downRig.leftArm,
         rightArm: downRig.rightArm,
         leftUpperLeg: downRig.leftUpperLeg,
         leftFoot: downRig.leftFoot,
-        leftFootBack: upRig.leftFoot,
         rightUpperLeg: downRig.rightUpperLeg,
         rightFoot: downRig.rightFoot,
-        rightFootBack: upRig.rightFoot,
         width: downRig.width,
         height: downRig.height,
         leftShoulderX: downRig.leftShoulderX,
@@ -847,18 +841,18 @@ export function loadCleanFarmerSprite(): Promise<HTMLCanvasElement> {
 
 const FRIDGE_IMAGE_URL = '/assets/aistudio/image_7843d006_732b1e25.jpg';
 const CABINET_IMAGE_URL = '/assets/aistudio/image_d94e271_8fa47976.jpg';
-const PLAYER_HOUSE_IMAGE_URL = '/assets/aistudio/image_83956dc_8847c5b8.jpg';
-const LAB_BUILDING_IMAGE_URL = '/assets/aistudio/image_261b815_3b974f0f.jpg';
-const BALAI_DESA_IMAGE_URL = '/assets/aistudio/Balai_Desa_1115c17d.jpg';
-const SWALAYAN_DESA_IMAGE_URL = '/assets/aistudio/Gemini_Generated_Image_r6hnokr6hnokr6hn_0d4b3ba5.jpeg';
-const ARCADE_BUILDING_IMAGE_URL = '/assets/aistudio/AVG_by_TMD_f37068bb.png';
-const JATI_TREE_IMAGE_URL = '/assets/aistudio/pohon_jati_18db1260.jpg';
-const FRUIT_TREE_IMAGE_URL = '/assets/aistudio/pohon_buah_84473ba6.jpg';
-const KALABAS_TREE_IMAGE_URL = '/assets/aistudio/pohon_kalabas_974a3a88.jpg';
+export const PLAYER_HOUSE_IMAGE_URL = '/assets/aistudio/image_83956dc_8847c5b8.jpg';
+export const LAB_BUILDING_IMAGE_URL = '/assets/aistudio/image_261b815_3b974f0f.jpg';
+export const BALAI_DESA_IMAGE_URL = '/assets/aistudio/Balai_Desa_1115c17d.jpg';
+export const SWALAYAN_DESA_IMAGE_URL = '/assets/aistudio/Gemini_Generated_Image_r6hnokr6hnokr6hn_0d4b3ba5.jpeg';
+export const ARCADE_BUILDING_IMAGE_URL = '/assets/aistudio/AVG_by_TMD_f37068bb.png';
+export const JATI_TREE_IMAGE_URL = '/assets/aistudio/pohon_jati_18db1260.jpg';
+export const FRUIT_TREE_IMAGE_URL = '/assets/aistudio/pohon_buah_84473ba6.jpg';
+export const KALABAS_TREE_IMAGE_URL = '/assets/aistudio/pohon_kalabas_974a3a88.jpg';
 export const KBT1_IMAGE_URL = '/assets/aistudio/KBT_TMD_6653197b.png';
 export const KBT2_IMAGE_URL = '/assets/aistudio/KBT2_TMD_d6cac749.png';
 export const VENDING_MACHINE_IMAGE_URL = '/assets/aistudio/Vending_Machen_TMD_f4b50e2a.png';
-const WELL_IMAGE_URL = '/assets/aistudio/Sumur_player_05b8efff.png';
+export const WELL_IMAGE_URL = '/assets/aistudio/Sumur_player_05b8efff.png';
 export const PT3_BUILDING_IMAGE_URL = '/assets/aistudio/PGT3_8bd87ab1.jpeg';
 
 let cachedFridgeSprite: HTMLCanvasElement | null = null;

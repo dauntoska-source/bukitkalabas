@@ -6,18 +6,18 @@ import { findNearestWalkableTile, Waypoint } from './pathfinding';
 import type { FacingDir } from './renderer';
 
 export const VIDIA_SPRITE_URL = '/assets/aistudio/Vidia_1_f3ce00fd.png';
-export const VIDIA_SHEET_URL = '/assets/aistudio/Vidia_3_ce8c623e.png';
-export const VIDIA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact 1:1 match with Player height
+const VIDIA_SHEET_URL = '/assets/aistudio/Vidia_3_ce8c623e.png';
+const VIDIA_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — exact 1:1 match with Player height
 
-export const VIDIA_TIME_SWALAYAN_START = 960; // 16:00
-export const VIDIA_TIME_PLAZA_START = 1020; // 17:00 (berjalan Swalayan <-> Balai Desa 17:10-18:00)
-export const VIDIA_TIME_RIVER_START = 1080; // 18:00 (jalan ke pinggir sungai & keliling sungai 18:10-21:00)
-export const VIDIA_TIME_KBT_START = 1260; // 21:00 (menuju KBT2, tiba maks 21:10)
-export const VIDIA_TIME_KBT_READY = 1270; // 21:10 (siap pulang di KBT2)
-export const VIDIA_TIME_DEPARTED = 1280; // 21:20 (sudah pulang / menghilang)
+const VIDIA_TIME_SWALAYAN_START = 960; // 16:00
+const VIDIA_TIME_PLAZA_START = 1020; // 17:00 (berjalan Swalayan <-> Balai Desa 17:10-18:00)
+const VIDIA_TIME_RIVER_START = 1080; // 18:00 (jalan ke pinggir sungai & keliling sungai 18:10-21:00)
+const VIDIA_TIME_KBT_START = 1260; // 21:00 (menuju KBT2, tiba maks 21:10)
+const VIDIA_TIME_KBT_READY = 1270; // 21:10 (siap pulang di KBT2)
+const VIDIA_TIME_DEPARTED = 1280; // 21:20 (sudah pulang / menghilang)
 
-export const VIDIA_SWALAYAN_POS = { x: 40.3, y: 11.4 };
-export const VIDIA_KBT_POS = { x: 37.5, y: 16.65 };
+const VIDIA_SWALAYAN_POS = { x: 40.3, y: 11.4 };
+const VIDIA_KBT_POS = { x: 37.5, y: 16.65 };
 
 const VIDIA_PLAZA_WAYPOINTS: Array<{ x: number; y: number }> = [
   { x: 40.3, y: 11.4 },
@@ -50,7 +50,7 @@ const VIDIA_RIVER_WAYPOINTS: Array<{ x: number; y: number }> = [
   { x: 62.5, y: 5.5 },
 ];
 
-export type VidiaPhaseKind = 'ABSENT' | 'SWALAYAN' | 'STROLL_PLAZA' | 'RIVERBANK' | 'KBT_WAIT';
+type VidiaPhaseKind = 'ABSENT' | 'SWALAYAN' | 'STROLL_PLAZA' | 'RIVERBANK' | 'KBT_WAIT';
 
 export interface VidiaDrawParams {
   x: number;

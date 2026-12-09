@@ -1,7 +1,8 @@
 import { TILE_SIZE } from './maps';
 import type { FacingDir } from './renderer';
 
-const ROBOT_DOWN_URL = '/assets/aistudio/robot_tanah_3eb8fbd8.png';
+export const ROBOT_TANAH_SPRITE_URL = '/assets/aistudio/robot_tanah_3eb8fbd8.png';
+const ROBOT_DOWN_URL = ROBOT_TANAH_SPRITE_URL;
 const ROBOT_UP_URL = '/assets/aistudio/robot_tanah-3_c5d44de8.png';
 const ROBOT_SIDE_SHEET_URL = '/assets/aistudio/robot_tanah-2_61560b15.png';
 

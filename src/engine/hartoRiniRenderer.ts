@@ -14,24 +14,24 @@ import type { FacingDir } from './renderer';
 import { SceneId, WorldObject } from '../types/game';
 
 export const PAK_HARTO_SPRITE_URL = '/assets/aistudio/pak_harto_1_e06252ed.png';
-export const PAK_HARTO_SHEET_URL = '/assets/aistudio/pak_harto_3_a93fdb58.png';
+const PAK_HARTO_SHEET_URL = '/assets/aistudio/pak_harto_3_a93fdb58.png';
 export const BU_RINI_SPRITE_URL = '/assets/aistudio/bu_rini_1_413079ab.png';
-export const BU_RINI_SHEET_URL = '/assets/aistudio/nu_rini_3_ea41934a.png';
+const BU_RINI_SHEET_URL = '/assets/aistudio/nu_rini_3_ea41934a.png';
 
-export const HARTO_RINI_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — matches Player & all village NPCs
+const HARTO_RINI_TARGET_HEIGHT = TILE_SIZE * 2; // 96px — matches Player & all village NPCs
 
 // Jadwal keliling bersama Area 1A:
 // - Pagi: 05.00 s/d 07.00 (1740..1800 di akhir hari berjalan & 360..420 di awal pagi)
 // - Sore: 15.00 s/d 16.00 (900..960)
-export const HARTO_MORNING_EARLY_START = 1740; // 05:00
-export const HARTO_MORNING_LATE_START = 360; // 06:00
-export const HARTO_MORNING_RETURN_MIN = 414; // 06:54 mulai kembali ke pintu Balai Desa
-export const HARTO_MORNING_LATE_END = 420; // 07:00 masuk Balai Desa
-export const HARTO_AFTERNOON_START = 900; // 15:00
-export const HARTO_AFTERNOON_RETURN_MIN = 954; // 15:54 mulai kembali ke pintu Balai Desa
-export const HARTO_AFTERNOON_END = 960; // 16:00 masuk Balai Desa
+const HARTO_MORNING_EARLY_START = 1740; // 05:00
+const HARTO_MORNING_LATE_START = 360; // 06:00
+const HARTO_MORNING_RETURN_MIN = 414; // 06:54 mulai kembali ke pintu Balai Desa
+const HARTO_MORNING_LATE_END = 420; // 07:00 masuk Balai Desa
+const HARTO_AFTERNOON_START = 900; // 15:00
+const HARTO_AFTERNOON_RETURN_MIN = 954; // 15:54 mulai kembali ke pintu Balai Desa
+const HARTO_AFTERNOON_END = 960; // 16:00 masuk Balai Desa
 
-export type HartoRiniPhaseKind =
+type HartoRiniPhaseKind =
   | 'INSIDE_BALAI'
   | 'MORNING_ROUND'
   | 'AFTERNOON_ROUND'
@@ -169,7 +169,7 @@ const JOINT_AREA1A_ROUTE: JointWaypoint[] = [
   },
 ];
 
-export function isHartoRiniPatrolTime(timeMinutes: number): boolean {
+function isHartoRiniPatrolTime(timeMinutes: number): boolean {
   return (
     (timeMinutes >= HARTO_MORNING_LATE_START && timeMinutes < HARTO_MORNING_LATE_END) ||
     (timeMinutes >= HARTO_AFTERNOON_START && timeMinutes < HARTO_AFTERNOON_END) ||

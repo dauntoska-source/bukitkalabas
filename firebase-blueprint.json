@@ -109,7 +109,7 @@
         "savePayload": {
           "type": "string",
           "description": "Serialized JSON string of the complete game SaveData structure.",
-          "maxLength": 500000
+          "maxLength": 900000
         }
       },
       "required": ["slotId", "userId", "savedAt", "savePayload"]

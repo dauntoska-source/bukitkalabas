@@ -19,6 +19,35 @@ import { drawTetehTinaCharacter } from './tetehTinaRenderer';
 import { drawVidiaCharacter } from './vidiaRenderer';
 import { drawWahyuCharacter } from './wahyuRenderer';
 
+const projectileGlowCache = new Map<string, HTMLCanvasElement>();
+
+function getProjectileGlowStamp(coreColor: string, midColor: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${coreColor}|${midColor}`;
+  const existing = projectileGlowCache.get(key);
+  if (existing) return existing;
+  if (projectileGlowCache.size > 24) {
+    projectileGlowCache.clear();
+  }
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gCtx = c.getContext('2d');
+  if (!gCtx) return null;
+  const half = size / 2;
+  const g = gCtx.createRadialGradient(half, half, 1, half, half, half);
+  g.addColorStop(0, coreColor);
+  g.addColorStop(0.45, midColor);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  gCtx.fillStyle = g;
+  gCtx.beginPath();
+  gCtx.arc(half, half, half, 0, Math.PI * 2);
+  gCtx.fill();
+  projectileGlowCache.set(key, c);
+  return c;
+}
+
 function mapWeaponToPlayerAction(weaponId: ArcadeWeaponId | null): PlayerActionKind {
   switch (weaponId) {
     case 'tool_hoe':
@@ -163,9 +192,16 @@ export function drawArcadeArenaRingRopes(
       ctx.lineTo(x2, y2 - h + 2);
       ctx.stroke();
 
+      ctx.strokeStyle = glowColor;
+      ctx.lineWidth = (isVertical ? 3.4 : 3.8) + (i === 1 ? 4.5 : 7);
+      ctx.globalAlpha = i === 1 ? 0.45 : 0.65;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - h);
+      ctx.lineTo(x2, y2 - h);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = i === 1 ? '#F8FAFC' : ropeColor;
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = i === 1 ? 6 : 10;
       ctx.lineWidth = isVertical ? 3.4 : 3.8;
       ctx.beginPath();
       ctx.moveTo(x1, y1 - h);
@@ -302,8 +338,10 @@ export function drawArenaFighterEntity(
 
   ctx.save();
   if (fighter.hitFlash > 0) {
-    ctx.shadowColor = '#EF4444';
-    ctx.shadowBlur = 16 * fighter.hitFlash;
+    ctx.fillStyle = `rgba(239, 68, 68, ${0.38 * fighter.hitFlash})`;
+    ctx.beginPath();
+    ctx.ellipse(px, py - 24, 24, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   if (fighter.slowTimer > 0) {
     ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
@@ -363,8 +401,10 @@ export function drawArenaPartnerEntity(
     ctx.globalAlpha = 0.42;
   }
   if (partner.hitFlash > 0) {
-    ctx.shadowColor = '#EF4444';
-    ctx.shadowBlur = 14 * partner.hitFlash;
+    ctx.fillStyle = `rgba(239, 68, 68, ${0.36 * partner.hitFlash})`;
+    ctx.beginPath();
+    ctx.ellipse(px, py - 22, 23, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Team ring halo under partner feet
@@ -497,7 +537,7 @@ export function drawArenaPartnerEntity(
   ctx.restore();
 }
 
-export function drawArenaProjectile(
+function drawArenaProjectile(
   ctx: CanvasRenderingContext2D,
   proj: ArcadeProjectileSnapshot,
   elapsedTime: number
@@ -518,13 +558,13 @@ export function drawArenaProjectile(
     ctx.fill();
 
     // Glowing gourd body
-    const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 1, 0, 0, r * 1.15);
-    g.addColorStop(0, '#FEF08A');
-    g.addColorStop(0.55, proj.color);
-    g.addColorStop(1, '#3F6212');
-    ctx.fillStyle = g;
+    ctx.fillStyle = proj.color;
     ctx.beginPath();
     ctx.ellipse(0, 0, r, r * 0.84, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.52)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.22, -r * 0.2, r * 0.48, r * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#14532D';
     ctx.lineWidth = 1.5;
@@ -536,13 +576,13 @@ export function drawArenaProjectile(
   } else if (proj.kind === 'WATER') {
     const ang = Math.atan2(proj.vy, proj.vx);
     ctx.rotate(ang);
-    const wg = ctx.createLinearGradient(-r * 1.4, 0, r * 1.4, 0);
-    wg.addColorStop(0, 'rgba(56, 189, 248, 0.2)');
-    wg.addColorStop(0.5, '#38BDF8');
-    wg.addColorStop(1, '#E0F2FE');
-    ctx.fillStyle = wg;
+    ctx.fillStyle = '#38BDF8';
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 1.5, r * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.ellipse(r * 0.45, 0, r * 0.68, r * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (proj.kind === 'CHILI') {
     const ang = Math.atan2(proj.vy, proj.vx);
@@ -555,20 +595,22 @@ export function drawArenaProjectile(
     ctx.fill();
   } else {
     // FIRE / LASER / STONE
-    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 1.6);
-    glow.addColorStop(0, '#FFFFFF');
-    glow.addColorStop(0.45, proj.color);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2);
-    ctx.fill();
+    const glowR = r * 1.6;
+    const stamp = getProjectileGlowStamp('#FFFFFF', proj.color);
+    if (stamp) {
+      ctx.drawImage(stamp, -glowR, -glowR, glowR * 2, glowR * 2);
+    } else {
+      ctx.fillStyle = proj.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.restore();
 }
 
-export function drawArenaSlash(ctx: CanvasRenderingContext2D, slash: ArcadeSlashSnapshot): void {
+function drawArenaSlash(ctx: CanvasRenderingContext2D, slash: ArcadeSlashSnapshot): void {
   const px = slash.x * TILE_SIZE;
   const py = slash.y * TILE_SIZE - 16;
   const r = slash.radius * TILE_SIZE;
@@ -577,13 +619,19 @@ export function drawArenaSlash(ctx: CanvasRenderingContext2D, slash: ArcadeSlash
   ctx.save();
   ctx.translate(px, py);
   ctx.rotate(slash.angle);
-  ctx.globalAlpha = alpha * 0.85;
+  ctx.lineCap = 'round';
 
+  // Soft outer aura replacing expensive shadowBlur
+  ctx.globalAlpha = alpha * 0.3;
+  ctx.strokeStyle = slash.color;
+  ctx.lineWidth = 15 * alpha + 5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.85, -0.95, 0.95);
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha * 0.85;
   ctx.strokeStyle = slash.color;
   ctx.lineWidth = 8 * alpha + 2;
-  ctx.lineCap = 'round';
-  ctx.shadowColor = slash.color;
-  ctx.shadowBlur = 12;
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.85, -0.95, 0.95);
   ctx.stroke();
@@ -597,7 +645,7 @@ export function drawArenaSlash(ctx: CanvasRenderingContext2D, slash: ArcadeSlash
   ctx.restore();
 }
 
-export function drawArenaFloatingTextEntity(ctx: CanvasRenderingContext2D, ft: ArcadeFloatingText): void {
+function drawArenaFloatingTextEntity(ctx: CanvasRenderingContext2D, ft: ArcadeFloatingText): void {
   const px = ft.x * TILE_SIZE;
   const py = ft.y * TILE_SIZE;
   const alpha = ft.maxLife > 0 ? Math.max(0, Math.min(1, ft.life / ft.maxLife)) : 0;

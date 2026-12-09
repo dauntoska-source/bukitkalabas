@@ -46,11 +46,11 @@ try {
   // Ignore filesystem status errors
 }
 
-export function isFirestoreQuotaExceededServer(): boolean {
+function isFirestoreQuotaExceededServer(): boolean {
   return firestoreQuotaExceededUntil > Date.now();
 }
 
-export function reportFirestoreQuotaExceededServer(durationMs = 5 * 60 * 1000): void {
+function reportFirestoreQuotaExceededServer(durationMs = 5 * 60 * 1000): void {
   firestoreQuotaExceededUntil = Date.now() + Math.min(durationMs, 10 * 60 * 1000);
 }
 

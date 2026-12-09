@@ -2,7 +2,7 @@ import { SceneId, WorldObject } from '../types/game';
 import { isTileWalkableForPlayer, findNearestWalkableTile, findPathToTile, Waypoint } from './pathfinding';
 import { SCENE_MAPS } from './maps';
 
-export type CollisionFacingDir = 'DOWN' | 'UP' | 'LEFT' | 'RIGHT';
+type CollisionFacingDir = 'DOWN' | 'UP' | 'LEFT' | 'RIGHT';
 
 export const PLAYER_COLLISION_RADIUS = 0.20;
 export const NPC_COLLISION_RADIUS = 0.21;
@@ -17,7 +17,7 @@ export interface DynamicCollider {
   isPlayer?: boolean;
 }
 
-export interface CollisionCheckResult {
+interface CollisionCheckResult {
   ok: boolean;
   blockedByStatic: boolean;
   blockedByPlayer: boolean;
@@ -25,7 +25,7 @@ export interface CollisionCheckResult {
   blocker: DynamicCollider | null;
 }
 
-export interface MoveSlideResult {
+interface MoveSlideResult {
   x: number;
   y: number;
   movedDist: number;
@@ -58,7 +58,7 @@ export function canStandAtStatic(
   return true;
 }
 
-export function inspectMovePosition(
+function inspectMovePosition(
   scene: SceneId,
   fromX: number,
   fromY: number,
@@ -394,7 +394,7 @@ export interface NpcNavigationState {
   repathCooldown?: number;
 }
 
-export interface StepNpcOptions {
+interface StepNpcOptions {
   arriveDist?: number;
   radius?: number;
   walkCycleFactor?: number;
