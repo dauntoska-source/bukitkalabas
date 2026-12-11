@@ -790,6 +790,35 @@ Object.values(CROPS).forEach((crop) => {
   };
 });
 
+ITEMS.panen_kopi_arabika = {
+  id: 'panen_kopi_arabika',
+  name: 'Biji Kopi Arabika',
+  category: 'CROP',
+  cropId: 'kopi_arabika',
+  buyPrice: 185,
+  sellPrice: 245,
+  restoreHealth: 15,
+  restoreMood: 40,
+  boostSpeed: 20,
+  description:
+    'Biji ceri Kopi Arabika harum dari kebun abadi 6×6 Pak Wandi di Area 2A. Dipanen setiap 2 hari pada musim Labuh.',
+  iconColor: '#78350F',
+  accentColor: '#DC2626',
+};
+
+ITEMS.panen_tembakau_lokal = {
+  id: 'panen_tembakau_lokal',
+  name: 'Daun Tembakau Lokal',
+  category: 'CROP',
+  cropId: 'tembakau_lokal',
+  buyPrice: 340,
+  sellPrice: 460,
+  description:
+    'Daun Tembakau Lokal pilihan dari kebun 6×6 Pak Wandi di Area 2A. Ditanam musim Mareng & Kemarau (12 hari panen satu kali).',
+  iconColor: '#65A30D',
+  accentColor: '#FDE68A',
+};
+
 const ONLINE_TAX_RATE = 0.15;
 
 export function getOnlineBuyPrice(baseBuyPrice: number): number {
@@ -802,8 +831,8 @@ export function getOnlineSellPrice(baseSellPrice: number): number {
   return Math.max(1, Math.round(baseSellPrice * (1 - ONLINE_TAX_RATE)));
 }
 
-export function isVidiaUnlocked(year: number, season: Season): boolean {
-  return year > 1 || season === 'LABUH' || season === 'PENGHUJAN';
+export function isVidiaUnlocked(_year: number, _season: Season): boolean {
+  return true;
 }
 
 export function isVidiaBuyableItem(itemId: string): boolean {

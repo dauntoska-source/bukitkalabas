@@ -1,11 +1,13 @@
 import React from 'react';
 import { Building2, Landmark, MapPin, Shield, UserCheck, X } from 'lucide-react';
 import { NIDYA_SPRITE_URL, ROBOT_API_SPRITE_URL } from '../engine/nidyaRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface NidyaModalProps {
   playerName?: string;
   locationLabel: string;
   greeting: string;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -13,6 +15,7 @@ export const NidyaModal: React.FC<NidyaModalProps> = ({
   playerName = 'Petani',
   locationLabel,
   greeting,
+  relationshipLevel = 1,
   onClose,
 }) => {
   return (
@@ -29,10 +32,11 @@ export const NidyaModal: React.FC<NidyaModalProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight">
                   Nidya · Calon CEO PT TMD
                 </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
               </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-violet-400 shrink-0" />

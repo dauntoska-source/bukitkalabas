@@ -282,7 +282,7 @@ export function stepVidiaRuntime(
   const moveToward = (target: { x: number; y: number }, speedTiles: number): boolean =>
     stepNpcTowardTarget('AREA_1A', 'vidia', nr, target, speedTiles, worldDt, worldObjects, colliders, {
       arriveDist: 0.16,
-      walkCycleFactor: 2.45,
+      walkCycleFactor: 6.2,
     });
 
   if (phase === 'SWALAYAN') {
@@ -1044,7 +1044,10 @@ function drawFrontBackVidia(
   let bodyDropY = 0;
   let torsoSway = idleBreath * 0.005;
 
-  if (params.isMoving) {
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+
+  if (isWalkingActive) {
     const c = Math.cos(phase);
     const s = Math.sin(phase);
     leftLift = Math.pow(Math.max(0, c), 0.75);
@@ -1062,7 +1065,7 @@ function drawFrontBackVidia(
   const rightArmInFront = isUp ? rightArmFwd < 0 : rightArmFwd >= 0;
 
   const getArmTransform = (fwd: number, sideSign: number) => {
-    if (!params.isMoving) {
+    if (!isWalkingActive) {
       return {
         rot: sideSign * idleBreath * 0.012,
         offsetX: 0,
@@ -1256,7 +1259,10 @@ function drawSideSpriteVidia(
   let torsoLean = idleBreath * 0.008;
   let bodyBobY = -idleBreath * 0.35;
 
-  if (params.isMoving) {
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+
+  if (isWalkingActive) {
     const s = Math.sin(phase);
     const c = Math.cos(phase);
     frontLegRel = -0.18 + s * 0.24;
@@ -1357,9 +1363,11 @@ export function drawVidiaCharacter(ctx: CanvasRenderingContext2D, params: VidiaD
   const py = params.y * TILE_SIZE;
   const drawH = VIDIA_TARGET_HEIGHT;
 
-  const phase = params.isMoving ? params.walkCycle * 1.8375 : 0;
-  const stride = params.isMoving ? Math.sin(phase) : 0;
-  const idleBreath = !params.isMoving ? Math.sin(params.elapsedTime * 2.2) : 0;
+  const phase = params.walkCycle;
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+  const stride = isWalkingActive ? Math.sin(phase) : 0;
+  const idleBreath = !isWalkingActive ? Math.sin(params.elapsedTime * 2.2) : 0;
   const blinkMod = (params.elapsedTime + 1.45) % 3.85;
   const isBlinking = blinkMod > 3.71;
 
@@ -1370,8 +1378,8 @@ export function drawVidiaCharacter(ctx: CanvasRenderingContext2D, params: VidiaD
 
   // 1. Ground-locked contact shadow matched 1:1 to Player
   const shadowY = 1.2;
-  const shadowShiftX = params.isMoving && !isSide ? Math.cos(phase) * 1.15 : 0;
-  const strideStretch = params.isMoving ? Math.abs(stride) * (isSide ? 4.2 : 1.1) : 0;
+  const shadowShiftX = isWalkingActive && !isSide ? Math.cos(phase) * 1.15 : 0;
+  const strideStretch = isWalkingActive ? Math.abs(stride) * (isSide ? 4.2 : 1.1) : 0;
   const shadowRx = (isSide ? 15.0 : 16.5) + strideStretch;
   const shadowRy = 5.4;
   const shadowGrad = ctx.createRadialGradient(shadowShiftX, shadowY, 2.2, shadowShiftX, shadowY, shadowRx + 2);

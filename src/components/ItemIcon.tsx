@@ -189,6 +189,33 @@ function renderCropEmblem(cropId: string, scale = 1, offsetX = 0, offsetY = 0): 
         </g>
       );
 
+    case 'kopi_arabika':
+      return (
+        <g transform={transform}>
+          {/* Branch leaf & ripe ruby Arabica coffee cherries + roasted bean */}
+          <path d="M16 7C19 5.5 23.5 7 22.5 10.5C20 12 17 10.5 16 7Z" fill="#16A34A" stroke="#14532D" strokeWidth="1.1" />
+          <path d="M16 8.5L13.5 13M16 8.5L18.5 13" stroke="#15803D" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="12.5" cy="15.5" r="4.8" fill="#DC2626" stroke="#7F1D1D" strokeWidth="1.2" />
+          <circle cx="19.5" cy="16.5" r="4.6" fill="#B91C1C" stroke="#7F1D1D" strokeWidth="1.2" />
+          <ellipse cx="11" cy="14" rx="1.2" ry="0.9" fill="#FCA5A5" />
+          <ellipse cx="18" cy="15" rx="1.1" ry="0.8" fill="#FCA5A5" />
+          <ellipse cx="16" cy="23.5" rx="5.2" ry="3.8" transform="rotate(-18 16 23.5)" fill="#78350F" stroke="#451A03" strokeWidth="1.2" />
+          <path d="M13 24.5C15 22.5 17 24.5 19 22.5" stroke="#FEF3C7" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+        </g>
+      );
+
+    case 'tembakau_lokal':
+      return (
+        <g transform={transform}>
+          {/* Layered broad sun-cured & fresh local tobacco leaves tied in bundle */}
+          <path d="M15.5 6.5C10.5 10 8.5 16 11 23C14 21 16 16 15.5 6.5Z" fill="#65A30D" stroke="#365314" strokeWidth="1.2" />
+          <path d="M17.5 6.5C22.5 10 24.5 16 22 23C19 21 17 16 17.5 6.5Z" fill="#84CC16" stroke="#365314" strokeWidth="1.2" />
+          <path d="M16 8C13 12 12.5 18 16 24.5C19.5 18 19 12 16 8Z" fill="#A16207" stroke="#451A03" strokeWidth="1.2" />
+          <path d="M16 10.5V23.5" stroke="#FEF3C7" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+          <rect x="13" y="23.2" width="6" height="2.4" rx="1" fill="#D97706" stroke="#78350F" strokeWidth="1" />
+        </g>
+      );
+
     default:
       return (
         <g transform={transform}>

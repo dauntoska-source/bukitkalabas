@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, ExternalLink, FolderOpen, LogOut, Maximize, Minimize, Monitor, Play, RefreshCw, X } from 'lucide-react';
-import harvestTableImg from '../assets/images/harvest_table_clean_1794755721470.jpg';
+import { Cloud, ExternalLink, FolderOpen, LogOut, Maximize, Minimize, Play, RefreshCw, X } from 'lucide-react';
+import { KalabasTreeAnimation } from './KalabasTreeAnimation';
 import { useAuth } from '../utils/AuthContext';
 import { PlayerFarmIdentity } from '../utils/playerIdentity';
 import { SaveSlotId, SaveSlotSummary } from '../utils/saveStorage';
@@ -42,7 +42,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     clearAuthError,
     triggerSync,
   } = useAuth();
-  const [imgError, setImgError] = useState(false);
   const [slotModalMode, setSlotModalMode] = useState<'NEW_GAME' | 'CONTINUE' | null>(null);
   const [showIdentityModal, setShowIdentityModal] = useState(false);
   const [pendingIdentity, setPendingIdentity] = useState<PlayerFarmIdentity | null>(null);
@@ -79,10 +78,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   }, [hasSave, showIdentityModal, slotModalMode]);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-6 sm:p-12 bg-gradient-to-r from-stone-950/92 via-stone-950/75 to-stone-950/45">
+    <div className="fixed inset-0 z-30 overflow-hidden select-none">
+      {/* Full-Bleed Animated Kalabas Tree Landscape spanning edge-to-edge */}
+      <KalabasTreeAnimation />
+
+      {/* Subtle bottom gradient scrim for high-contrast legible UI */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 sm:h-64 bg-gradient-to-t from-stone-950/85 via-stone-950/40 to-transparent z-10" />
+
       {/* Top Left: Fullscreen Toggle */}
       {onToggleFullscreen && (
-        <div className="fixed top-4 left-4 sm:top-5 sm:left-5 z-50 pointer-events-auto">
+        <div className="fixed top-4 left-4 sm:top-5 sm:left-5 z-40 pointer-events-auto">
           <button
             type="button"
             onClick={onToggleFullscreen}
@@ -236,13 +241,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         )}
       </div>
 
-      <div className="max-w-6xl w-full mx-auto flex flex-col md:flex-row items-center justify-between gap-8 lg:gap-12">
-        {/* Left: Title Lockup & Menu Buttons (Mulai Baru on top, Lanjutkan directly below) */}
-        <div className="flex-1 min-w-0 space-y-6 text-center md:text-left">
-          <div className="inline-block max-w-full">
+      {/* Centered Title Lockup & Action Buttons at Bottom */}
+      <div className="fixed inset-x-0 bottom-6 sm:bottom-10 z-20 flex flex-col items-center justify-end px-4 text-center pointer-events-none">
+        <div className="pointer-events-auto flex flex-col items-center gap-3.5 w-full max-w-xs sm:max-w-sm">
+          <div className="inline-block max-w-full drop-shadow-[0_4px_16px_rgba(0,0,0,0.7)]">
             <svg
               viewBox="0 0 430 84"
-              className="w-72 sm:w-80 lg:w-[25rem] h-auto mx-auto md:mx-0"
+              className="w-64 sm:w-72 lg:w-80 h-auto mx-auto"
               aria-label="Bukit Kalabas"
             >
               <g>
@@ -269,14 +274,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </svg>
           </div>
 
-          <div className="flex flex-col items-stretch w-full max-w-xs mx-auto md:mx-0 gap-3">
+          <div className="flex flex-col items-stretch w-full gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setPendingIdentity(null);
                 setShowIdentityModal(true);
               }}
-              className="w-full px-6 py-3.5 rounded-xl bg-emerald-300 hover:bg-emerald-200 border border-emerald-200/80 text-stone-950 font-bold text-base flex items-center justify-center gap-2.5 shadow-lg transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
+              className="w-full px-6 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 border border-emerald-300 text-stone-950 font-bold text-base flex items-center justify-center gap-2.5 shadow-2xl transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Play className="w-5 h-5 fill-current" />
               <span>Mulai Baru</span>
@@ -285,34 +290,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button
               type="button"
               onClick={() => setSlotModalMode('CONTINUE')}
-              className="w-full px-6 py-3.5 rounded-xl bg-emerald-300 hover:bg-emerald-200 border border-emerald-200/80 text-stone-950 font-bold text-sm sm:text-base flex items-center justify-between gap-2.5 shadow-lg transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
+              className="w-full px-6 py-3 rounded-xl bg-stone-900/90 hover:bg-stone-800/95 border border-stone-600/80 text-stone-100 font-bold text-sm sm:text-base flex items-center justify-between gap-2.5 shadow-2xl backdrop-blur-sm transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <span className="flex items-center gap-2.5">
-                <FolderOpen className="w-5 h-5" />
+                <FolderOpen className="w-5 h-5 text-amber-400" />
                 <span>Lanjutkan</span>
               </span>
-              <span className="text-xs font-mono-num px-2 py-0.5 rounded bg-stone-950/15 text-stone-900">
+              <span className="text-xs font-mono-num px-2 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-700">
                 {savedCount}/3 Slot
               </span>
             </button>
           </div>
-        </div>
-
-        {/* Right: Image-Only Showcase (1.5x enlarged, plain solid nude-green frame) */}
-        <div className="w-full max-w-[30rem] sm:max-w-[36rem] md:w-[37.5rem] md:max-w-[58%] lg:max-w-none aspect-[4/3] shrink-0 p-2.5 bg-[#92AA8E]">
-          {!imgError ? (
-            <img
-              src={harvestTableImg}
-              alt="Hasil panen padi, kelapa, cabai, kalabas, dan kangkung berkumpul di atas meja di dekat satu set PC"
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover block"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-stone-900 text-[#92AA8E]">
-              <Monitor className="w-12 h-12" />
-            </div>
-          )}
         </div>
       </div>
 

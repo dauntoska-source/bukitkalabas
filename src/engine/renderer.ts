@@ -13,8 +13,10 @@ import {
   AVG_ORNAMENTAL_BUILDING_GRASSES,
   AVG_SHORT_ORNAMENTAL_TREES,
   drawCropFoliage,
+  drawGardenShadeTree,
   drawLushTreeOrObject,
   drawOrnamentalBuildingGrass,
+  drawOrnamentalFlowerCluster,
   drawShortOrnamentalTree,
   drawSoilBed,
 } from './botanicalRenderer';
@@ -29,10 +31,29 @@ import {
   drawKbtStationExterior,
   drawLabBuildingExterior,
   drawPt3BuildingExterior,
+  drawRumahBlokBaratExterior,
+  drawRumahBlokTimurExterior,
+  drawRumahJoniExterior,
+  drawRumahKosong01Exterior,
+  drawRumahPakWandiExterior,
   drawSwalayanDesaExterior,
   drawVendingMachineExterior,
 } from './houseRenderer';
-import { EXPANDED_FARM_BED_BOUNDS, isTernakSenoKandangTile, POS_JAGA_LAYOUT, SCENE_MAPS, TAMBAK_MINA_JAYA_LAYOUT, TERNAK_SENO_LAYOUT, TILE_SIZE, TileKind } from './maps';
+import {
+  EXPANDED_FARM_BED_BOUNDS,
+  isTernakSenoKandangTile,
+  POS_JAGA_LAYOUT,
+  RUMAH_BLOK_BARAT_LAYOUT,
+  RUMAH_BLOK_TIMUR_LAYOUT,
+  RUMAH_JONI_LAYOUT,
+  RUMAH_KOSONG_01_LAYOUT,
+  RUMAH_PAK_WANDI_LAYOUT,
+  SCENE_MAPS,
+  TAMBAK_MINA_JAYA_LAYOUT,
+  TERNAK_SENO_LAYOUT,
+  TILE_SIZE,
+  TileKind,
+} from './maps';
 import { CombatProjectile, drawBrownRobot, drawCombatProjectile, RobotDrawParams } from './robotRenderer';
 import { drawVidiaCharacter, VidiaDrawParams } from './vidiaRenderer';
 import {
@@ -54,7 +75,7 @@ import {
   drawTambakMinaJayaExterior,
   drawTambakPierBoat,
 } from './tambakJaya';
-import { drawWahyuCharacter, WahyuDrawParams } from './wahyuRenderer';
+import { buildArea0PakWahyuPlots, drawWahyuCharacter, WahyuDrawParams } from './wahyuRenderer';
 import {
   BangDwiDrawParams,
   drawBangDwiCharacter,
@@ -73,6 +94,21 @@ import {
   BuNurwatiDrawParams,
   drawBuNurwatiCharacter,
 } from './buNurwatiRenderer';
+import {
+  drawJoniCharacter,
+  JoniDrawParams,
+} from './joniRenderer';
+import {
+  buildArea2APakWandiPlots,
+  drawPakWandiCharacter,
+  PakWandiDrawParams,
+} from './pakWandiRenderer';
+import {
+  drawMaharaniCharacter,
+  drawRianaCharacter,
+  MaharaniDrawParams,
+  RianaDrawParams,
+} from './maharaniRianaRenderer';
 
 const AREA_3A_WEST_DECORATIVE_PLOTS: PlotState[] = (() => {
   const westCrops = ['jagung_manis', 'singkong', 'kacang_tanah', 'kedelai'] as const;
@@ -167,6 +203,7 @@ export interface RiverFish {
 export interface RenderState {
   scene: SceneId;
   season: Season;
+  dayInSeason?: number;
   weather: WeatherType;
   timeMinutes: number;
   playerX: number;
@@ -199,6 +236,10 @@ export interface RenderState {
   pakHarto?: HartoRiniCharDrawParams | null;
   buRini?: HartoRiniCharDrawParams | null;
   buNurwati?: BuNurwatiDrawParams | null;
+  joni?: JoniDrawParams | null;
+  pakWandi?: PakWandiDrawParams | null;
+  maharani?: MaharaniDrawParams | null;
+  riana?: RianaDrawParams | null;
   pakSeno?: PakSenoDrawParams | null;
   robotApi?: RobotApiDrawParams | null;
   projectiles?: CombatProjectile[];
@@ -4387,7 +4428,43 @@ function drawStaticOrganicTerrainPass(
     appendOrganicExposedPerimeter(ctx, tiles, startTx, endTx, startTy, endTy, isRockFloor, 6.5);
     ctx.stroke();
     ctx.restore();
-  } else if (state.scene !== 'PEAK' && state.scene !== 'CLIFF') {
+  } else if (state.scene === 'CLIFF') {
+    const isCliffGardenLawn = (t: TileKind) =>
+      t === 'GRASS' || t === 'HOUSE_ROOF' || t === 'HOUSE_WALL' || t === 'SIGN';
+    ctx.save();
+    ctx.beginPath();
+    appendOrganicLayerPath(
+      ctx,
+      tiles,
+      startTx,
+      endTx,
+      startTy,
+      endTy,
+      isCliffGardenLawn,
+      7.5,
+      (nt) => nt === 'DIRT_PATH'
+    );
+    ctx.fillStyle = pal.base;
+    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(20, 83, 45, 0.34)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    appendOrganicExposedPerimeter(
+      ctx,
+      tiles,
+      startTx,
+      endTx,
+      startTy,
+      endTy,
+      isCliffGardenLawn,
+      7.5,
+      (nt) => nt === 'DIRT_PATH'
+    );
+    ctx.stroke();
+    ctx.restore();
+  } else if (state.scene !== 'PEAK') {
     const isDarkGrass = (t: TileKind) => t === 'DARK_GRASS';
     ctx.save();
     ctx.beginPath();
@@ -5348,6 +5425,30 @@ export function renderGameWorld(
     }
   }
 
+  const pakWandiPlots =
+    state.scene === 'FOREST'
+      ? buildArea2APakWandiPlots(state.season, state.dayInSeason ?? 1)
+      : [];
+
+  if (state.scene === 'FOREST') {
+    for (const plot of pakWandiPlots) {
+      if (plot.tx < startTx || plot.tx > endTx || plot.ty < startTy || plot.ty > endTy) continue;
+      drawSoilBed(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE);
+    }
+  }
+
+  const pakWahyuArea0Plots =
+    state.scene === 'FARM'
+      ? buildArea0PakWahyuPlots(state.season, state.dayInSeason ?? 1)
+      : [];
+
+  if (state.scene === 'FARM') {
+    for (const plot of pakWahyuArea0Plots) {
+      if (plot.tx < startTx || plot.tx > endTx || plot.ty < startTy || plot.ty > endTy) continue;
+      drawSoilBed(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE);
+    }
+  }
+
   if (state.scene === 'FARM' || state.scene === 'ORCHARD') {
     for (const plot of Object.values(state.plots)) {
       if (plot.scene !== state.scene) continue;
@@ -5721,6 +5822,31 @@ export function renderGameWorld(
     }
   }
 
+  if (state.scene === 'FOREST') {
+    for (const plot of pakWandiPlots) {
+      if (plot.tx < startTx - 1 || plot.tx > endTx + 1 || plot.ty < startTy - 1 || plot.ty > endTy + 1) continue;
+      depthQueue.push({
+        sortY: (plot.ty + 0.62) * TILE_SIZE,
+        order: plot.tx,
+        draw: () =>
+          drawCropFoliage(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE, state.elapsedTime),
+      });
+    }
+  }
+
+  if (state.scene === 'FARM') {
+    for (const plot of pakWahyuArea0Plots) {
+      if (!plot.tilled || !plot.cropId) continue;
+      if (plot.tx < startTx - 1 || plot.tx > endTx + 1 || plot.ty < startTy - 1 || plot.ty > endTy + 1) continue;
+      depthQueue.push({
+        sortY: (plot.ty + 0.62) * TILE_SIZE,
+        order: plot.tx,
+        draw: () =>
+          drawCropFoliage(ctx, plot, plot.tx * TILE_SIZE, plot.ty * TILE_SIZE, state.elapsedTime),
+      });
+    }
+  }
+
   if (state.scene === 'FARM' || state.scene === 'ORCHARD') {
     for (const plot of Object.values(state.plots)) {
       if (plot.scene !== state.scene || !plot.tilled || !plot.cropId) continue;
@@ -5743,6 +5869,21 @@ export function renderGameWorld(
   }
 
   if (state.scene === 'AREA_1A') {
+    const rk = RUMAH_KOSONG_01_LAYOUT.building;
+    const rkCenterX = ((rk.tx1 + rk.tx2 + 1) * 0.5) * TILE_SIZE;
+    const rkCenterY = ((rk.ty1 + rk.ty2 + 1) * 0.5) * TILE_SIZE;
+    if (
+      rkCenterX >= visLeft - TILE_SIZE * 8 &&
+      rkCenterX <= visRight + TILE_SIZE * 8 &&
+      rkCenterY >= visTop - TILE_SIZE * 7 &&
+      rkCenterY <= visBottom + TILE_SIZE * 7
+    ) {
+      depthQueue.push({
+        sortY: (rk.ty2 + 0.94) * TILE_SIZE,
+        order: rk.tx1,
+        draw: () => drawRumahKosong01Exterior(ctx, state),
+      });
+    }
     depthQueue.push({
       sortY: 8.85 * TILE_SIZE,
       order: 28,
@@ -5814,7 +5955,7 @@ export function renderGameWorld(
         }
       }
     }
-    const pt3CenterX = 17.0 * TILE_SIZE;
+    const pt3CenterX = 8.0 * TILE_SIZE;
     const pt3CenterY = 27.5 * TILE_SIZE;
     if (
       pt3CenterX >= visLeft - TILE_SIZE * 9 &&
@@ -5824,7 +5965,7 @@ export function renderGameWorld(
     ) {
       depthQueue.push({
         sortY: 29.88 * TILE_SIZE,
-        order: 17,
+        order: 8,
         draw: () => drawPt3BuildingExterior(ctx, state),
       });
     }
@@ -5977,6 +6118,126 @@ export function renderGameWorld(
     }
   }
 
+  if (state.scene === 'AREA_1D') {
+    const rj = RUMAH_JONI_LAYOUT.building;
+    const rjCenterX = ((rj.tx1 + rj.tx2 + 1) * 0.5) * TILE_SIZE;
+    const rjCenterY = ((rj.ty1 + rj.ty2 + 1) * 0.5) * TILE_SIZE;
+    if (
+      rjCenterX >= visLeft - TILE_SIZE * 6 &&
+      rjCenterX <= visRight + TILE_SIZE * 6 &&
+      rjCenterY >= visTop - TILE_SIZE * 6 &&
+      rjCenterY <= visBottom + TILE_SIZE * 6
+    ) {
+      depthQueue.push({
+        sortY: (rj.ty2 + 0.94) * TILE_SIZE,
+        order: rj.tx1,
+        draw: () => drawRumahJoniExterior(ctx, state),
+      });
+    }
+  }
+
+  if (state.scene === 'FOREST') {
+    const pw = RUMAH_PAK_WANDI_LAYOUT.building;
+    const pwCenterX = ((pw.tx1 + pw.tx2 + 1) * 0.5) * TILE_SIZE;
+    const pwCenterY = ((pw.ty1 + pw.ty2 + 1) * 0.5) * TILE_SIZE;
+    if (
+      pwCenterX >= visLeft - TILE_SIZE * 7 &&
+      pwCenterX <= visRight + TILE_SIZE * 7 &&
+      pwCenterY >= visTop - TILE_SIZE * 7 &&
+      pwCenterY <= visBottom + TILE_SIZE * 7
+    ) {
+      depthQueue.push({
+        sortY: (pw.ty2 + 0.94) * TILE_SIZE,
+        order: pw.tx1,
+        draw: () => drawRumahPakWandiExterior(ctx, state),
+      });
+    }
+  }
+
+  if (state.scene === 'PEAK') {
+    const rt = RUMAH_BLOK_TIMUR_LAYOUT.building;
+    const rtCenterX = ((rt.tx1 + rt.tx2 + 1) * 0.5) * TILE_SIZE;
+    const rtCenterY = ((rt.ty1 + rt.ty2 + 1) * 0.5) * TILE_SIZE;
+    if (
+      rtCenterX >= visLeft - TILE_SIZE * 8 &&
+      rtCenterX <= visRight + TILE_SIZE * 8 &&
+      rtCenterY >= visTop - TILE_SIZE * 7 &&
+      rtCenterY <= visBottom + TILE_SIZE * 7
+    ) {
+      depthQueue.push({
+        sortY: (rt.ty2 + 0.94) * TILE_SIZE,
+        order: rt.tx1,
+        draw: () => drawRumahBlokTimurExterior(ctx, state),
+      });
+    }
+  }
+
+  if (state.scene === 'CLIFF') {
+    const rm = RUMAH_BLOK_BARAT_LAYOUT.building;
+    const rmCenterX = ((rm.tx1 + rm.tx2 + 1) * 0.5) * TILE_SIZE;
+    const rmCenterY = ((rm.ty1 + rm.ty2 + 1) * 0.5) * TILE_SIZE;
+    if (
+      rmCenterX >= visLeft - TILE_SIZE * 8 &&
+      rmCenterX <= visRight + TILE_SIZE * 8 &&
+      rmCenterY >= visTop - TILE_SIZE * 7 &&
+      rmCenterY <= visBottom + TILE_SIZE * 7
+    ) {
+      depthQueue.push({
+        sortY: (rm.ty2 + 0.94) * TILE_SIZE,
+        order: rm.tx1,
+        draw: () => drawRumahBlokBaratExterior(ctx, state),
+      });
+    }
+
+    for (const tree of RUMAH_BLOK_BARAT_LAYOUT.shadeTrees) {
+      const txPx = (tree.tx + 0.5) * TILE_SIZE;
+      const tyPx = (tree.ty + 0.90) * TILE_SIZE;
+      if (txPx >= visLeft - TILE_SIZE * 2 && txPx <= visRight + TILE_SIZE * 2 && tyPx >= visTop - TILE_SIZE * 3 && tyPx <= visBottom + TILE_SIZE * 3) {
+        depthQueue.push({
+          sortY: tyPx,
+          order: tree.tx,
+          draw: () => drawGardenShadeTree(ctx, txPx, tyPx, tree.scale, state.elapsedTime),
+        });
+      }
+    }
+
+    for (const ot of RUMAH_BLOK_BARAT_LAYOUT.ornamentalTrees) {
+      const txPx = ot.tx * TILE_SIZE;
+      const tyPx = ot.ty * TILE_SIZE;
+      if (txPx >= visLeft && txPx <= visRight && tyPx >= visTop && tyPx <= visBottom) {
+        depthQueue.push({
+          sortY: tyPx,
+          order: ot.tx,
+          draw: () => drawShortOrnamentalTree(ctx, txPx, tyPx, ot.scale, ot.variant, state.elapsedTime),
+        });
+      }
+    }
+
+    for (const fl of RUMAH_BLOK_BARAT_LAYOUT.flowerClusters) {
+      const fx = fl.tx * TILE_SIZE;
+      const fy = fl.ty * TILE_SIZE;
+      if (fx >= visLeft && fx <= visRight && fy >= visTop && fy <= visBottom) {
+        depthQueue.push({
+          sortY: fy,
+          order: fl.tx,
+          draw: () => drawOrnamentalFlowerCluster(ctx, fx, fy, fl.scale, fl.variant, state.elapsedTime),
+        });
+      }
+    }
+
+    for (const gr of RUMAH_BLOK_BARAT_LAYOUT.ornamentalGrasses) {
+      const gx = gr.tx * TILE_SIZE;
+      const gy = gr.ty * TILE_SIZE;
+      if (gx >= visLeft && gx <= visRight && gy >= visTop && gy <= visBottom) {
+        depthQueue.push({
+          sortY: gy,
+          order: gr.tx,
+          draw: () => drawOrnamentalBuildingGrass(ctx, gx, gy, gr.scale, gr.variant, state.elapsedTime),
+        });
+      }
+    }
+  }
+
   if (state.scene === 'HOUSE') {
     depthQueue.push({
       sortY: playerScreenY - 0.1,
@@ -6077,6 +6338,42 @@ export function renderGameWorld(
       sortY: buNurwati.y * TILE_SIZE + 3,
       order: Math.round(buNurwati.x * 10),
       draw: () => drawBuNurwatiCharacter(ctx, buNurwati),
+    });
+  }
+
+  const joni = state.joni;
+  if (joni) {
+    depthQueue.push({
+      sortY: joni.y * TILE_SIZE + 3,
+      order: Math.round(joni.x * 10),
+      draw: () => drawJoniCharacter(ctx, joni),
+    });
+  }
+
+  const pakWandi = state.pakWandi;
+  if (pakWandi) {
+    depthQueue.push({
+      sortY: pakWandi.y * TILE_SIZE + 3,
+      order: Math.round(pakWandi.x * 10),
+      draw: () => drawPakWandiCharacter(ctx, pakWandi),
+    });
+  }
+
+  const maharani = state.maharani;
+  if (maharani) {
+    depthQueue.push({
+      sortY: maharani.y * TILE_SIZE + 3,
+      order: Math.round(maharani.x * 10),
+      draw: () => drawMaharaniCharacter(ctx, maharani),
+    });
+  }
+
+  const riana = state.riana;
+  if (riana) {
+    depthQueue.push({
+      sortY: riana.y * TILE_SIZE + 3,
+      order: Math.round(riana.x * 10),
+      draw: () => drawRianaCharacter(ctx, riana),
     });
   }
 
@@ -6349,7 +6646,7 @@ export function renderGameWorld(
           { x: 28.0 * TILE_SIZE, y: 7.5 * TILE_SIZE, r: 260 },  // Balai Desa front
           { x: 40.0 * TILE_SIZE, y: 9.0 * TILE_SIZE, r: 240 },  // Swalayan Desa front
           { x: 40.5 * TILE_SIZE, y: 19.5 * TILE_SIZE, r: 240 }, // Arcade front
-          { x: 17.0 * TILE_SIZE, y: 28.0 * TILE_SIZE, r: 260 },  // PT3 front
+          { x: 8.0 * TILE_SIZE, y: 28.0 * TILE_SIZE, r: 260 },  // PT3 front
         ];
         for (const lamp of area1ALamps) {
           drawRadialGlowStamp(

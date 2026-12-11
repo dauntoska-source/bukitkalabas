@@ -1,5 +1,12 @@
 import { KbtStationDef } from '../data/kbtStations';
-import { TILE_SIZE } from './maps';
+import {
+  RUMAH_BLOK_BARAT_LAYOUT,
+  RUMAH_BLOK_TIMUR_LAYOUT,
+  RUMAH_JONI_LAYOUT,
+  RUMAH_KOSONG_01_LAYOUT,
+  RUMAH_PAK_WANDI_LAYOUT,
+  TILE_SIZE,
+} from './maps';
 import { RenderState } from './renderer';
 import {
   getCachedArcadeBuildingSprite,
@@ -11,6 +18,11 @@ import {
   getCachedLabBuildingSprite,
   getCachedPlayerHouseSprite,
   getCachedPt3BuildingSprite,
+  getCachedRumahBlokBaratSprite,
+  getCachedRumahBlokTimurSprite,
+  getCachedRumahJoniSprite,
+  getCachedRumahKosong01Sprite,
+  getCachedRumahPakWandiSprite,
   getCachedSwalayanDesaSprite,
   getCachedVendingMachineSprite,
   preloadArcadeBuildingSprite,
@@ -22,6 +34,11 @@ import {
   preloadLabBuildingSprite,
   preloadPlayerHouseSprite,
   preloadPt3BuildingSprite,
+  preloadRumahBlokBaratSprite,
+  preloadRumahBlokTimurSprite,
+  preloadRumahJoniSprite,
+  preloadRumahKosong01Sprite,
+  preloadRumahPakWandiSprite,
   preloadSwalayanDesaSprite,
   preloadVendingMachineSprite,
 } from '../utils/spriteLoader';
@@ -802,6 +819,401 @@ export function drawPt3BuildingExterior(ctx: CanvasRenderingContext2D, state: Re
   ctx.lineTo(fallbackX + 26, fallbackY + 4);
   ctx.lineTo(fallbackX + fallbackW - 26, fallbackY + 4);
   ctx.lineTo(fallbackX + fallbackW, fallbackY + fallbackH * 0.28);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders Bu Nurwati & Joni's house on the east side of the road before the bend in Area 1B (AREA_1D),
+ * scaled strictly to 1.25x player house height with contact shadow and warm evening window glow.
+ */
+export function drawRumahJoniExterior(ctx: CanvasRenderingContext2D, state: RenderState) {
+  const s = TILE_SIZE;
+  const isDark = state.timeMinutes >= 1020;
+
+  const houseSprite = getCachedPlayerHouseSprite();
+  if (!houseSprite) {
+    void preloadPlayerHouseSprite();
+  }
+  const rumahSprite = getCachedRumahJoniSprite();
+  if (!rumahSprite) {
+    void preloadRumahJoniSprite();
+  }
+
+  const houseDrawW = 6.35 * s;
+  const houseDrawH = houseSprite
+    ? houseDrawW * (houseSprite.height / houseSprite.width)
+    : houseDrawW * 0.67;
+  const targetH = houseDrawH * 1.25;
+
+  const b = RUMAH_JONI_LAYOUT.building;
+  const centerX = ((b.tx1 + b.tx2 + 1) * 0.5) * s;
+  const baseY = (b.ty2 + 1) * s + 5;
+
+  ctx.save();
+
+  if (rumahSprite) {
+    const drawH = targetH;
+    const drawW = drawH * (rumahSprite.width / rumahSprite.height);
+    const drawX = centerX - drawW * 0.5;
+    const drawY = baseY - drawH;
+
+    // Soft elliptical architectural contact shadow under the foundation
+    const ambGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - 6,
+      drawW * 0.16,
+      centerX,
+      baseY - 1,
+      drawW * 0.52
+    );
+    ambGrad.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
+    ambGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.14)');
+    ambGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - 2, drawW * 0.48, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(rumahSprite, drawX, drawY, drawW, drawH);
+
+    if (isDark) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      for (const [wxRatio, wyRatio, rx, ry, innerCol] of [
+        [0.23, 0.70, 0.065, 0.11, 'rgba(253, 224, 71, 0.36)'],
+        [0.37, 0.70, 0.065, 0.11, 'rgba(253, 224, 71, 0.36)'],
+        [0.55, 0.71, 0.055, 0.10, 'rgba(254, 240, 138, 0.34)'],
+        [0.67, 0.61, 0.08, 0.08, 'rgba(253, 186, 116, 0.32)'],
+        [0.79, 0.71, 0.055, 0.10, 'rgba(254, 240, 138, 0.34)'],
+      ] as Array<[number, number, number, number, string]>) {
+        const wx = drawX + drawW * wxRatio;
+        const wy = drawY + drawH * wyRatio;
+        const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, drawW * rx);
+        wg.addColorStop(0, innerCol);
+        wg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, drawW * rx, drawH * ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Lightweight loading silhouette while Rumah Bu Nurwati & Joni sprite decodes
+  const fallbackH = targetH;
+  const fallbackW = fallbackH * 1.22;
+  const fallbackX = centerX - fallbackW * 0.5;
+  const fallbackY = baseY - fallbackH;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(centerX, baseY - 2, fallbackW * 0.46, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#A8A29E';
+  ctx.fillRect(fallbackX + 14, fallbackY + fallbackH * 0.36, fallbackW - 28, fallbackH * 0.61);
+  ctx.fillStyle = '#9A3412';
+  ctx.beginPath();
+  ctx.moveTo(fallbackX + 4, fallbackY + fallbackH * 0.4);
+  ctx.lineTo(fallbackX + fallbackW * 0.56, fallbackY + 4);
+  ctx.lineTo(fallbackX + fallbackW - 4, fallbackY + fallbackH * 0.36);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders Rumah Pak Wandi (kakak ayah pemain) in Area 2A woodland clearing,
+ * featuring mint-green plastered facade, terracotta tiled gable roof, contact shadow, and warm dusk window glow.
+ */
+export function drawRumahPakWandiExterior(ctx: CanvasRenderingContext2D, state: RenderState) {
+  const s = TILE_SIZE;
+  const isDark = state.timeMinutes >= 1020;
+
+  const houseSprite = getCachedPlayerHouseSprite();
+  if (!houseSprite) {
+    void preloadPlayerHouseSprite();
+  }
+  const rumahSprite = getCachedRumahPakWandiSprite();
+  if (!rumahSprite) {
+    void preloadRumahPakWandiSprite();
+  }
+
+  const houseDrawW = 6.35 * s;
+  const houseDrawH = houseSprite
+    ? houseDrawW * (houseSprite.height / houseSprite.width)
+    : houseDrawW * 0.67;
+  const targetH = houseDrawH * 1.12;
+
+  const b = RUMAH_PAK_WANDI_LAYOUT.building;
+  const centerX = ((b.tx1 + b.tx2 + 1) * 0.5) * s;
+  const baseY = (b.ty2 + 1) * s + 5;
+
+  ctx.save();
+
+  if (rumahSprite) {
+    const drawH = targetH;
+    const drawW = drawH * (rumahSprite.width / rumahSprite.height);
+    const drawX = centerX - drawW * 0.5;
+    const drawY = baseY - drawH;
+
+    // Soft elliptical ground contact shadow
+    const ambGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - 6,
+      drawW * 0.16,
+      centerX,
+      baseY - 1,
+      drawW * 0.52
+    );
+    ambGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    ambGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.14)');
+    ambGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - 2, drawW * 0.48, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(rumahSprite, drawX, drawY, drawW, drawH);
+
+    if (isDark) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      for (const [wxRatio, wyRatio, rx, ry, innerCol] of [
+        [0.18, 0.67, 0.055, 0.11, 'rgba(253, 224, 71, 0.36)'],
+        [0.28, 0.67, 0.055, 0.11, 'rgba(253, 224, 71, 0.36)'],
+        [0.40, 0.69, 0.045, 0.10, 'rgba(254, 240, 138, 0.34)'],
+        [0.56, 0.69, 0.045, 0.10, 'rgba(254, 240, 138, 0.34)'],
+        [0.68, 0.66, 0.055, 0.10, 'rgba(253, 224, 71, 0.35)'],
+        [0.84, 0.66, 0.055, 0.10, 'rgba(253, 224, 71, 0.35)'],
+        [0.48, 0.63, 0.06, 0.07, 'rgba(253, 186, 116, 0.30)'],
+      ] as Array<[number, number, number, number, string]>) {
+        const wx = drawX + drawW * wxRatio;
+        const wy = drawY + drawH * wyRatio;
+        const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, drawW * rx);
+        wg.addColorStop(0, innerCol);
+        wg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, drawW * rx, drawH * ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Lightweight loading silhouette while Rumah Pak Wandi sprite decodes
+  const fallbackH = targetH;
+  const fallbackW = fallbackH * 1.71;
+  const fallbackX = centerX - fallbackW * 0.5;
+  const fallbackY = baseY - fallbackH;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(centerX, baseY - 2, fallbackW * 0.46, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#A7C8A6';
+  ctx.fillRect(fallbackX + 14, fallbackY + fallbackH * 0.38, fallbackW - 28, fallbackH * 0.59);
+  ctx.fillStyle = '#9A3412';
+  ctx.beginPath();
+  ctx.moveTo(fallbackX + 4, fallbackY + fallbackH * 0.42);
+  ctx.lineTo(fallbackX + fallbackW * 0.5, fallbackY + 4);
+  ctx.lineTo(fallbackX + fallbackW - 4, fallbackY + fallbackH * 0.42);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders Rumah Blok Barat (kediaman Maharani CS & Riana GM di Area 2B sebelum KBT1)
+ * bermodel plester biru-langit dengan daun jendela biru, atap genteng terakota, serta pemanas surya atap.
+ */
+export function drawRumahBlokBaratExterior(ctx: CanvasRenderingContext2D, state: RenderState) {
+  const s = TILE_SIZE;
+  const isDark = state.timeMinutes >= 1020;
+
+  const houseSprite = getCachedPlayerHouseSprite();
+  if (!houseSprite) {
+    void preloadPlayerHouseSprite();
+  }
+  const blokBaratSprite = getCachedRumahBlokBaratSprite();
+  if (!blokBaratSprite) {
+    void preloadRumahBlokBaratSprite();
+  }
+
+  const houseDrawW = 6.35 * s;
+  const houseDrawH = houseSprite
+    ? houseDrawW * (houseSprite.height / houseSprite.width)
+    : houseDrawW * 0.67;
+  const targetH = houseDrawH * 1.18;
+
+  const b = RUMAH_BLOK_BARAT_LAYOUT.building;
+  const centerX = ((b.tx1 + b.tx2 + 1) * 0.5) * s;
+  const baseY = (b.ty2 + 1) * s + 5;
+
+  ctx.save();
+
+  if (blokBaratSprite) {
+    const drawH = targetH;
+    const drawW = drawH * (blokBaratSprite.width / blokBaratSprite.height);
+    const drawX = centerX - drawW * 0.5;
+    const drawY = baseY - drawH;
+
+    // Soft elliptical ground contact shadow
+    const ambGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - 6,
+      drawW * 0.16,
+      centerX,
+      baseY - 1,
+      drawW * 0.52
+    );
+    ambGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    ambGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.14)');
+    ambGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - 2, drawW * 0.48, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(blokBaratSprite, drawX, drawY, drawW, drawH);
+
+    if (isDark) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      for (const [wxRatio, wyRatio, rx, ry, innerCol] of [
+        [0.172, 0.625, 0.072, 0.115, 'rgba(253, 224, 71, 0.36)'],
+        [0.468, 0.635, 0.062, 0.105, 'rgba(253, 186, 116, 0.32)'],
+        [0.715, 0.618, 0.058, 0.105, 'rgba(253, 224, 71, 0.35)'],
+        [0.892, 0.618, 0.058, 0.105, 'rgba(253, 224, 71, 0.35)'],
+      ] as Array<[number, number, number, number, string]>) {
+        const wx = drawX + drawW * wxRatio;
+        const wy = drawY + drawH * wyRatio;
+        const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, drawW * rx);
+        wg.addColorStop(0, innerCol);
+        wg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, drawW * rx, drawH * ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Lightweight sky-blue & terracotta loading silhouette while Rumah Blok Barat sprite decodes
+  const fallbackH = targetH;
+  const fallbackW = fallbackH * 1.98;
+  const fallbackX = centerX - fallbackW * 0.5;
+  const fallbackY = baseY - fallbackH;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(centerX, baseY - 2, fallbackW * 0.46, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#9BC8DE';
+  ctx.fillRect(fallbackX + 10, fallbackY + fallbackH * 0.32, fallbackW - 20, fallbackH * 0.65);
+  ctx.fillStyle = '#B85232';
+  ctx.beginPath();
+  ctx.moveTo(fallbackX + fallbackW * 0.34, fallbackY + fallbackH * 0.34);
+  ctx.lineTo(fallbackX + fallbackW * 0.46, fallbackY + fallbackH * 0.18);
+  ctx.lineTo(fallbackX + fallbackW - 6, fallbackY + fallbackH * 0.34);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Renders Rumah Kosong 01 di sisi barat Alun-Alun (Area 1A, utara jalan aspal ke Area 4B)
+ * menggunakan aset rumah dinding krem dan atap genteng terakota (tanpa lampu dalam menyala).
+ */
+export function drawRumahKosong01Exterior(ctx: CanvasRenderingContext2D, _state: RenderState) {
+  const s = TILE_SIZE;
+
+  const houseSprite = getCachedPlayerHouseSprite();
+  if (!houseSprite) {
+    void preloadPlayerHouseSprite();
+  }
+  const kosongSprite = getCachedRumahKosong01Sprite();
+  if (!kosongSprite) {
+    void preloadRumahKosong01Sprite();
+  }
+
+  const houseDrawW = 6.35 * s;
+  const houseDrawH = houseSprite
+    ? houseDrawW * (houseSprite.height / houseSprite.width)
+    : houseDrawW * 0.67;
+  const targetH = houseDrawH * 1.15;
+
+  const b = RUMAH_KOSONG_01_LAYOUT.building;
+  const centerX = ((b.tx1 + b.tx2 + 1) * 0.5) * s;
+  const baseY = (b.ty2 + 1) * s + 5;
+
+  ctx.save();
+
+  if (kosongSprite) {
+    const drawH = targetH;
+    const drawW = drawH * (kosongSprite.width / kosongSprite.height);
+    const drawX = centerX - drawW * 0.5;
+    const drawY = baseY - drawH;
+
+    // Soft elliptical ground contact shadow
+    const ambGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - 6,
+      drawW * 0.16,
+      centerX,
+      baseY - 1,
+      drawW * 0.52
+    );
+    ambGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    ambGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.14)');
+    ambGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - 2, drawW * 0.48, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(kosongSprite, drawX, drawY, drawW, drawH);
+
+    ctx.restore();
+    return;
+  }
+
+  // Lightweight cream-terracotta loading silhouette while Rumah Kosong 01 sprite decodes
+  const fallbackH = targetH;
+  const fallbackW = fallbackH * 1.95;
+  const fallbackX = centerX - fallbackW * 0.5;
+  const fallbackY = baseY - fallbackH;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(centerX, baseY - 2, fallbackW * 0.46, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#EFE69C';
+  ctx.fillRect(fallbackX + 14, fallbackY + fallbackH * 0.38, fallbackW - 28, fallbackH * 0.59);
+  ctx.fillStyle = '#A84A2E';
+  ctx.beginPath();
+  ctx.moveTo(fallbackX + 4, fallbackY + fallbackH * 0.42);
+  ctx.lineTo(fallbackX + fallbackW * 0.48, fallbackY + 4);
+  ctx.lineTo(fallbackX + fallbackW - 4, fallbackY + fallbackH * 0.42);
   ctx.closePath();
   ctx.fill();
 
@@ -2684,4 +3096,104 @@ export function drawHouseDepthFurniture(
     ctx.stroke();
     ctx.restore();
   }
+}
+
+/**
+ * Renders Rumah Blok Timur (kediaman Maharani CS & Riana GM di Area 4A / PEAK)
+ * berdinding merah jambu lembut, beratap genteng hitam melengkung khas Tiongkok dengan lentera gantung hangat.
+ */
+export function drawRumahBlokTimurExterior(ctx: CanvasRenderingContext2D, state: RenderState) {
+  const s = TILE_SIZE;
+  const isDark = state.timeMinutes >= 1020;
+
+  const houseSprite = getCachedPlayerHouseSprite();
+  if (!houseSprite) {
+    void preloadPlayerHouseSprite();
+  }
+  const blokTimurSprite = getCachedRumahBlokTimurSprite();
+  if (!blokTimurSprite) {
+    void preloadRumahBlokTimurSprite();
+  }
+
+  const houseDrawW = 6.35 * s;
+  const houseDrawH = houseSprite
+    ? houseDrawW * (houseSprite.height / houseSprite.width)
+    : houseDrawW * 0.67;
+  const targetH = houseDrawH * 1.25;
+
+  const b = RUMAH_BLOK_TIMUR_LAYOUT.building;
+  const centerX = ((b.tx1 + b.tx2 + 1) * 0.5) * s;
+  const baseY = (b.ty2 + 1) * s + 5;
+
+  ctx.save();
+
+  if (blokTimurSprite) {
+    const drawH = targetH;
+    const drawW = drawH * (blokTimurSprite.width / blokTimurSprite.height);
+    const drawX = centerX - drawW * 0.5;
+    const drawY = baseY - drawH;
+
+    // Soft elliptical ground contact shadow
+    const ambGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - 6,
+      drawW * 0.16,
+      centerX,
+      baseY - 1,
+      drawW * 0.52
+    );
+    ambGrad.addColorStop(0, 'rgba(15, 23, 42, 0.36)');
+    ambGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.14)');
+    ambGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - 2, drawW * 0.48, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(blokTimurSprite, drawX, drawY, drawW, drawH);
+
+    if (isDark) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      for (const [wxRatio, wyRatio, rx, ry, innerCol] of [
+        [0.388, 0.585, 0.052, 0.095, 'rgba(253, 224, 71, 0.42)'],
+        [0.568, 0.585, 0.052, 0.095, 'rgba(253, 224, 71, 0.42)'],
+        [0.215, 0.655, 0.065, 0.105, 'rgba(253, 224, 71, 0.38)'],
+        [0.685, 0.655, 0.055, 0.105, 'rgba(253, 224, 71, 0.36)'],
+        [0.845, 0.655, 0.055, 0.105, 'rgba(253, 224, 71, 0.36)'],
+      ] as Array<[number, number, number, number, string]>) {
+        const wx = drawX + drawW * wxRatio;
+        const wy = drawY + drawH * wyRatio;
+        const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, drawW * rx);
+        wg.addColorStop(0, innerCol);
+        wg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, drawW * rx, drawH * ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Fallback silhouette
+  const fallbackH = targetH;
+  const fallbackW = fallbackH * 1.8;
+  const fallbackX = centerX - fallbackW * 0.5;
+  const fallbackY = baseY - fallbackH;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(centerX, baseY - 2, fallbackW * 0.48, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#F472B6';
+  ctx.fillRect(fallbackX + 16, fallbackY + fallbackH * 0.4, fallbackW - 32, fallbackH * 0.56);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(fallbackX + 8, fallbackY + fallbackH * 0.1, fallbackW - 16, fallbackH * 0.32);
+
+  ctx.restore();
 }

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { Fence, Home, MapPin, Sprout, UserCheck, X } from 'lucide-react';
 import { PAK_SENO_SPRITE_URL } from '../engine/senoRanch';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface SenoModalProps {
   playerName?: string;
   farmName?: string;
   locationLabel: string;
   greeting: string;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -39,6 +41,7 @@ export const SenoModal: React.FC<SenoModalProps> = ({
   farmName = 'Kebun Nusantara',
   locationLabel,
   greeting,
+  relationshipLevel = 1,
   onClose,
 }) => {
   const [portraitFailed, setPortraitFailed] = useState(false);
@@ -69,9 +72,12 @@ export const SenoModal: React.FC<SenoModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Pak Seno · Peternak Ternak Seno
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Pak Seno · Peternak Ternak Seno
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

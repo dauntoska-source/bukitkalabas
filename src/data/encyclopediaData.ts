@@ -1,4 +1,4 @@
-import { CROPS, ITEMS, SEASONS } from './cropsAndItems';
+import { CROPS, getOnlineSellPrice, ITEMS, SEASONS } from './cropsAndItems';
 import { VENDING_CATALOG, type VendingSection } from './vendingItems';
 import {
   ARCADE_BUILDING_IMAGE_URL,
@@ -12,10 +12,15 @@ import {
   LAB_BUILDING_IMAGE_URL,
   PLAYER_HOUSE_IMAGE_URL,
   PT3_BUILDING_IMAGE_URL,
+  RUMAH_BLOK_BARAT_IMAGE_URL,
+  RUMAH_JONI_IMAGE_URL,
+  RUMAH_KOSONG_01_IMAGE_URL,
+  RUMAH_PAK_WANDI_IMAGE_URL,
   SWALAYAN_DESA_IMAGE_URL,
   VENDING_MACHINE_IMAGE_URL,
   WELL_IMAGE_URL,
 } from '../utils/spriteLoader';
+import { JONI_PORTRAIT_URL, PAK_WANDI_PORTRAIT_URL } from './npcDialogues';
 import { VIDIA_SPRITE_URL } from '../engine/vidiaRenderer';
 import { NIDYA_SPRITE_URL, ROBOT_API_SPRITE_URL } from '../engine/nidyaRenderer';
 import { WAHYU_SPRITE_URL } from '../engine/wahyuRenderer';
@@ -25,6 +30,7 @@ import { BU_RINI_SPRITE_URL, PAK_HARTO_SPRITE_URL } from '../engine/hartoRiniRen
 import { ROBOT_TANAH_SPRITE_URL } from '../engine/robotRenderer';
 import { PAK_SENO_SPRITE_URL } from '../engine/senoRanch';
 import { BU_NURWATI_SPRITE_URL } from '../engine/buNurwatiRenderer';
+import { MAHARANI_SPRITE_URL, RIANA_SPRITE_URL } from '../engine/maharaniRianaRenderer';
 import type { CropDef, ItemDef } from '../types/game';
 
 export type EncyclopediaSectionId =
@@ -111,7 +117,7 @@ export interface EncyclopediaWildPlantEntry {
   location: string;
   itemId?: string;
   imageUrl?: string;
-  customArt?: 'RUMPUT_LIAR' | 'RANTING_KAYU';
+  customArt?: 'RUMPUT_LIAR' | 'RANTING_KAYU' | 'TEMBAKAU_LOKAL' | 'KOPI_ARABIKA';
   harvestMethod: string;
   sellPrice?: number;
   restoreHealth?: number;
@@ -345,9 +351,89 @@ export const ENCYCLOPEDIA_CHARACTERS: EncyclopediaCharacterEntry[] = [
       },
       {
         timeRange: '18.00 – 06.00',
-        location: 'Di Luar Area Kerja',
-        activity: 'Pulang beristirahat setelah shift kerja harian selesai.',
+        location: 'Rumah Keluarga di Area 1B (Sisi Timur Jalan)',
+        activity: 'Pulang ke rumah menemani putranya Joni beristirahat dan makan malam bersama.',
       },
+    ],
+  },
+  {
+    id: 'joni',
+    name: 'Joni',
+    role: 'Anak Bu Nurwati · Mahasiswa Teknologi & Riset Bukit Kalabas',
+    origin: 'Area 1B (Rumah Keluarga) & Area 1C (Bukit Kalabas)',
+    schedule: '10.00 – 16.00 Riset Bukit Kalabas · 16.00 – 10.00 Rumah Area 1B',
+    location: 'Area 1C (Pelataran Lab PT TMD) & Area 1B (Rumah Pra-Tikungan)',
+    spriteUrl: JONI_PORTRAIT_URL,
+    summary:
+      'Mahasiswa semester akhir ahli teknologi dan pemrograman yang meraih beasiswa penuh PT TMD atas dedikasi Bu Nurwati, rutin melakukan riset sensor dan komputasi botani di Bukit Kalabas setiap pukul 10.00–16.00.',
+    bio: 'Sebagai calon ilmuwan teknologi muda yang dibesarkan oleh Bu Nurwati, Joni dipercaya oleh PT TMD untuk meneliti konduktivitas tanah vulkanik dan mikroklimat Buah Kalabas di puncak Area 1C. Setiap hari pukul 10.00 ia keluar dari rumah di Area 1B menyusuri jalan aspal menuju kompleks Lab PT TMD membawa perlengkapan sensor dan komputasi lapangan, lalu kembali pulang pada pukul 16.00 untuk beristirahat dan makan malam bersama ibunya.',
+    specs: [
+      { label: 'Hubungan Keluarga', value: 'Putra kandung Bu Nurwati' },
+      { label: 'Status Akademik', value: 'Mahasiswa Semester Akhir (Beasiswa Penuh PT TMD)' },
+      { label: 'Bidang Keahlian', value: 'Teknologi Sensor, Pemrograman & Telemetri Botani' },
+      { label: 'Lokasi Riset', value: 'Bukit Kalabas & Pelataran Lab PT TMD (Area 1C)' },
+      { label: 'Jadwal Riset Luar', value: '10.00 – 16.00 (Aktif di Peta Bukit Kalabas & 1B)' },
+    ],
+    dailySchedule: [
+      {
+        timeRange: '06.00 – 10.00',
+        location: 'Rumah Bu Nurwati & Joni (Area 1B)',
+        activity: 'Belajar mandiri, menguji script pemrograman, dan menyiapkan modul sensor di rumah.',
+      },
+      {
+        timeRange: '10.00 – 10.25',
+        location: 'Area 1B ➔ Bukit Kalabas',
+        activity: 'Berjalan keluar dari rumah menyusuri jalan aspal menuju area riset Bukit Kalabas.',
+      },
+      {
+        timeRange: '10.25 – 15.35',
+        location: 'Pelataran Lab PT TMD (Area 1C Bukit Kalabas)',
+        activity: 'Mengambil data telemetri tanah vulkanik, kalibrasi sensor kelembapan, dan analisis siklus Buah Kalabas.',
+      },
+      {
+        timeRange: '15.35 – 16.00',
+        location: 'Bukit Kalabas ➔ Area 1B',
+        activity: 'Menyimpan data riset ke cloud dan berjalan pulang menuju rumah di Area 1B.',
+      },
+      {
+        timeRange: '16.00 – 06.00',
+        location: 'Rumah Keluarga (Area 1B)',
+        activity: 'Beristirahat di rumah, makan malam bersama Bu Nurwati, dan menganalisis hasil riset harian.',
+      },
+    ],
+  },
+  {
+    id: 'pak_wandi',
+    name: 'Pak Wandi',
+    role: 'Kakak Ayah Pemain (Pakde) · Petani Kopi & Tembakau Area 2A',
+    origin: 'Area 2A · Pelataran Selatan Hutan & Sungai',
+    schedule: '06.00 – 17.00 (Bertani di Kebun 6×6 Area 2A)',
+    location: 'Area 2A · Seberang Jembatan Sungai Selatan',
+    spriteUrl: PAK_WANDI_PORTRAIT_URL,
+    summary:
+      'Kakak kandung ayah pemain (Pakde) yang aktif bertani dari pukul 06.00 hingga 17.00 di pelataran selatan Area 2A, merawat lahan 6×6 Kopi Arabika dan 6×6 Tembakau Lokal serta menjual hasil panen segarnya.',
+    bio: 'Pak Wandi adalah saudara tua ayah pemain yang tekun mengelola perkebunan keluarga di seberang jembatan selatan Area 2A. Di sebelah kanan rumah berdiri 36 pohon Kopi Arabika yang terus tumbuh sepanjang tahun dan dipanen 2 hari sekali selama musim Labuh. Di sebelah kiri rumah, Pak Wandi menanam Tembakau Lokal sekali panen (12 hari tumbuh) saat Mareng & Kemarau, lalu menanam tanaman musiman desa saat Labuh dan Penghujan.',
+    specs: [
+      { label: 'Hubungan Keluarga', value: 'Kakak Kandung Ayah Pemain (Pakde)' },
+      { label: 'Aktivitas Harian', value: '06.00–17.00 Bertani di Kebun · 17.00–06.00 Di Rumah' },
+      { label: 'Lahan Kanan (6×6)', value: 'Kopi Arabika · Tumbuh sepanjang tahun, panen q2 hari saat Labuh' },
+      { label: 'Lahan Kiri (6×6)', value: 'Tembakau Lokal (12 hari, Mareng/Kemarau) & rotasi Labuh/Penghujan' },
+    ],
+    dailySchedule: [
+      {
+        timeRange: '06.00 – 17.00',
+        location: 'Pelataran & Kebun 6×6 Kanan–Kiri (Area 2A)',
+        activity: 'Berjalan merawat daun Tembakau Lokal/tanaman rotasi di kiri dan pohon Kopi Arabika di kanan rumah.',
+      },
+      {
+        timeRange: '17.00 – 06.00',
+        location: 'Di Dalam Rumah Hijau Pak Wandi (Area 2A)',
+        activity: 'Beristirahat, menjemur daun tembakau pilihan, menyangrai kopi arabika, dan menerima kunjungan keponakan.',
+      },
+    ],
+    scheduleNotes: [
+      'Saat di kebun (06.00–17.00) sapalah Pak Wandi secara langsung; setelah 17.00 ketuk pintu rumah hijaunya.',
+      'Pemain dapat membeli Biji Kopi Arabika, Daun Tembakau Lokal, maupun hasil panen rotasi langsung dari kios Pak Wandi saat musim panen tiba.',
     ],
   },
   {
@@ -384,16 +470,16 @@ export const ENCYCLOPEDIA_CHARACTERS: EncyclopediaCharacterEntry[] = [
     name: 'Pak Wahyu',
     role: 'Pengusaha Perikanan · Pemilik Tambak Mina Jaya',
     origin: 'Pesisir Selatan Area 3A',
-    schedule: '06.00 – 18.00 Patroli Tambak, Pantai, & Hutan',
-    location: 'Area 3A · Kawasan Tambak Mina Jaya & Pantai Selatan',
+    schedule: '06.00 – 18.00 Tambak 3A, Lahan Area 0 (Labuh/Penghujan), & Hutan',
+    location: 'Area 3A (Tambak) · Area 0 Bawah-Kanan (Lahan 12×5 Musim Basah)',
     spriteUrl: WAHYU_SPRITE_URL,
     summary:
-      'Ahli budidaya air payau yang mengelola tiga kolam tambak Ikan, Udang, dan Lobster beserta dermaga sampan tradisional di pesisir selatan.',
-    bio: 'Setiap pagi pukul 06.00 Pak Wahyu memeriksa kincir oksigen dan tanggul tambak, berlanjut ke pantai dan dermaga pukul 09.00, lalu mengawasi pasokan saluran air dari Hutan Timur setiap 3 hari sekali sebelum kembali beristirahat pukul 18.00 di rumah tambaknya.',
+      'Ahli budidaya air payau pemilik Tambak Mina Jaya yang juga menggarap lahan basah 12×5 petak (Padi Sawah & Kangkung) di Area 0 sisi bawah-kanan khusus pada musim Labuh dan Penghujan.',
+    bio: 'Setiap pagi pukul 06.00 Pak Wahyu memeriksa kincir oksigen dan tanggul tambak di Area 3A, berlanjut ke pantai dan dermaga pukul 09.00. Memasuki siang (12.00–16.00) di musim Labuh dan Penghujan ia naik ke Area 0 merawat lahan 12×5 miliknya di sebelah kanan sungai, sedangkan di musim Mareng dan Kemarau ia fokus penuh mengurusi tambaknya (plus patroli Hutan Timur tiap 3 hari sekali) hingga pulang beristirahat pukul 18.00.',
     specs: [
       { label: 'Jadwal Pagi', value: '06.00 Patroli Tambak · 09.00 Pantai & Dermaga' },
-      { label: 'Jadwal Siang', value: '12.00 Tambak / Hutan Timur · 16.00 Beres-Beres Rumah' },
-      { label: 'Aset Utama', value: 'Kolam Ikan, Kolam Udang, Kolam Lobster & Dermaga' },
+      { label: 'Jadwal Siang', value: '12.00 Lahan Area 0 (Labuh/Penghujan) · Tambak (Mareng/Kemarau)' },
+      { label: 'Aset Utama', value: 'Tambak Mina Jaya (3A) & Lahan 12×5 Area 0 (Padi & Kangkung)' },
       { label: 'Jam Istirahat', value: '18.00 – 06.00 di dalam Rumah Tambak' },
     ],
     dailySchedule: [
@@ -409,9 +495,9 @@ export const ENCYCLOPEDIA_CHARACTERS: EncyclopediaCharacterEntry[] = [
       },
       {
         timeRange: '12.00 – 16.00',
-        location: 'Tambak Area 3A (atau Hutan Timur Area 2A tiap 3 hari sekali)',
+        location: 'Lahan 12×5 Area 0 (Labuh & Penghujan) / Tambak 3A (Mareng & Kemarau)',
         activity:
-          'Memantau pasang air siang hari. Pada hari kelipatan 3, berjalan melintasi Area 0 menuju Hutan Timur (Area 2A) mengecek bahan pasak & hulu air.',
+          'Pada musim Labuh & Penghujan, berjalan naik ke sisi bawah-kanan Area 0 merawat 12×5 petak Padi Sawah & Kangkung. Di musim Mareng & Kemarau lahan dibiarkan bera sehingga Pak Wahyu fokus penuh di Tambak 3A (serta mengecek hulu air di Hutan Timur tiap 3 hari sekali).',
       },
       {
         timeRange: '16.00 – 18.00',
@@ -425,6 +511,7 @@ export const ENCYCLOPEDIA_CHARACTERS: EncyclopediaCharacterEntry[] = [
       },
     ],
     scheduleNotes: [
+      'Lahan 12×5 petak milik Pak Wahyu di sebelah kanan sungai bawah Area 0 hanya ditanami Padi Sawah & Kangkung saat musim Labuh dan Penghujan; di musim Mareng dan Kemarau petakannya beristirahat bera tanpa tanaman.',
       'Setiap kelipatan 3 hari, jadwal siang (12.00–16.00) Pak Wahyu berpindah rute menuju Hutan Timur (Area 2A) melalui Area 0.',
     ],
   },
@@ -599,6 +686,102 @@ export const ENCYCLOPEDIA_CHARACTERS: EncyclopediaCharacterEntry[] = [
     ],
   },
   {
+    id: 'maharani_cs',
+    name: 'Maharani CS',
+    role: 'Ilmuwan Muda Jerman · Future Technology Corp',
+    origin: 'Penugasan Luar Negeri · Future Technology Corp',
+    schedule: '06.30–18.00 Riset Area 2B & Ekspedisi Hutan 2A (Tiap 3 Hari)',
+    location: 'Area 2B · Rumah Blok Barat, Taman & Tebing Batu (Area 2A tiap 3 hari)',
+    spriteUrl: MAHARANI_SPRITE_URL,
+    summary:
+      'Ilmuwan muda asal Jerman dari Future Technology Corp yang meneliti mikroklimat tebing Area 2B dan ekosistem hutan-sungai Area 2A, didampingi pengawal Riana GM.',
+    bio: 'Maharani CS tinggal di Rumah Blok Barat berpekarangan taman asri tepat sebelum Halte KBT1 di Area 2B sebagai basis penugasan luar negeri Future Technology Corp. Pagi hari ia mengecek vegetasi taman rumah (06.30–09.30), berlanjut survei batuan tebing Area 2B (09.30–12.00). Setiap kelipatan 3 hari di siang hari (12.00–15.30) ia berekspedisi ke Area 2A bersama Riana GM sebelum kembali ke taman rumah hingga pukul 18.00.',
+    specs: [
+      { label: 'Afiliasi', value: 'Future Technology Corp (Jerman)' },
+      { label: 'Kediaman', value: 'Rumah Blok Barat · Oase Taman Area 2B' },
+      { label: 'Rekan Pengawal', value: 'Riana GM (Tentara Wamil & Rekan Pendamping)' },
+      { label: 'Ekspedisi', value: 'Setiap kelipatan 3 hari ke Area 2A (12.00–15.30)' },
+    ],
+    dailySchedule: [
+      {
+        timeRange: '06.30 – 09.30',
+        location: 'Taman Hijau Rumah Blok Barat (Area 2B)',
+        activity: 'Mengkalibrasi sensor kelembapan tanah, bunga hias, dan kanopi pohon peneduh di pekarangan rumah.',
+      },
+      {
+        timeRange: '09.30 – 12.00',
+        location: 'Ngarai & Tebing Batu Area 2B',
+        activity: 'Survei formasi batuan dan mikroklimat tebing timur–selatan Area 2B bersama Riana GM.',
+      },
+      {
+        timeRange: '12.00 – 15.30',
+        location: 'Hutan & Sungai Area 2A (Tiap 3 Hari) / Pelataran 2B (Hari Biasa)',
+        activity: 'Pada kelipatan 3 hari berjalan meneliti sungai & hutan Area 2A; pada hari lain mengevaluasi data di Area 2B.',
+      },
+      {
+        timeRange: '15.30 – 18.00',
+        location: 'Halaman Depan Rumah Blok Barat (Area 2B)',
+        activity: 'Sesi sore merawat tanaman bunga dan berinteraksi di taman rumah sebelum masuk pukul 18.00.',
+      },
+      {
+        timeRange: '18.00 – 06.30',
+        location: 'Di Dalam Rumah Blok Barat (Area 2B)',
+        activity: 'Menyusun laporan ilmiah untuk Future Technology Corp dan beristirahat malam.',
+      },
+    ],
+    scheduleNotes: [
+      'Setiap kelipatan hari ke-3 di siang hari (12.00–15.30), Maharani CS berjalan melintasi gerbang barat Area 2B menuju Hutan & Sungai Area 2A bersama Riana GM.',
+    ],
+  },
+  {
+    id: 'riana_gm',
+    name: 'Riana GM',
+    role: 'Tentara Wamil · Penjaga & Rekan Maharani CS',
+    origin: 'Penugasan Wajib Militer · Keamanan Riset Luar Negeri',
+    schedule: '06.30–18.00 Pengawalan & Patroli Area 2B / Area 2A (Tiap 3 Hari)',
+    location: 'Area 2B · Sekitar Rumah Blok Barat, Tebing & Jalur KBT1',
+    spriteUrl: RIANA_SPRITE_URL,
+    summary:
+      'Prajurit wanita tangguh yang sedang menjalani tugas wajib militer sebagai pengawal pribadi sekaligus rekan pendamping ilmuwan Maharani CS.',
+    bio: 'Riana GM tinggal bersama Maharani CS di kawasan Rumah Blok Barat Area 2B. Pagi hari (06.30–09.30) ia berpatroli mengamankan jalan masuk dari Area 2A hingga sekitar Halte KBT1, lalu mengawal ketat survei geologi Maharani di tebing Area 2B dan ekspedisi Hutan 2A setiap 3 hari sekali sebelum jaga malam di dalam rumah mulai pukul 18.00.',
+    specs: [
+      { label: 'Status Dinas', value: 'Wajib Militer (Wamil) · Pengawal Khusus' },
+      { label: 'Personel Dijaga', value: 'Maharani CS (Future Technology Corp)' },
+      { label: 'Pos Kediaman', value: 'Rumah Blok Barat (Area 2B Sebelum KBT1)' },
+      { label: 'Sektor Patroli', value: 'Taman Blok Barat · Jalan KBT1 · Tebing 2B · Hutan 2A' },
+    ],
+    dailySchedule: [
+      {
+        timeRange: '06.30 – 09.30',
+        location: 'Perimeter Taman Blok Barat & Jalur KBT1 (Area 2B)',
+        activity: 'Menyisir gerbang barat dari Area 2A, halaman Rumah Blok Barat, serta jalur akses menuju Halte KBT1.',
+      },
+      {
+        timeRange: '09.30 – 12.00',
+        location: 'Ngarai & Tebing Batu Area 2B',
+        activity: 'Mengawal ketat Maharani CS saat mengambil sampel geologi di lereng dan cekungan tebing Area 2B.',
+      },
+      {
+        timeRange: '12.00 – 15.30',
+        location: 'Hutan & Sungai Area 2A (Tiap 3 Hari) / Poros Jalan 2B (Hari Biasa)',
+        activity: 'Mengawal ekspedisi tiga harian ke Area 2A, atau melakukan penjagaan perimeter jalan & halte KBT1.',
+      },
+      {
+        timeRange: '15.30 – 18.00',
+        location: 'Halaman Rumah Blok Barat (Area 2B)',
+        activity: 'Patroli penutup sore di taman rumah sambil mendampingi Maharani CS sebelum masuk rumah pukul 18.00.',
+      },
+      {
+        timeRange: '18.00 – 06.30',
+        location: 'Di Dalam Rumah Blok Barat (Area 2B)',
+        activity: 'Melaksanakan tugas jaga malam dan pengamanan di dalam kediaman hingga pukul 06.30 pagi.',
+      },
+    ],
+    scheduleNotes: [
+      'Riana GM selalu bergerak selaras dengan fase jadwal Maharani CS dan menjaga jarak aman pengawalan selama di Area 2B maupun Area 2A.',
+    ],
+  },
+  {
     id: 'robot_tanah',
     name: 'Robot Tanah',
     role: 'Mecha Penjaga Lab & Mitra Agraria Kebun Kita',
@@ -738,6 +921,24 @@ export const ENCYCLOPEDIA_ASSETS: EncyclopediaAssetEntry[] = [
     ],
   },
   {
+    id: 'aset_rumah_nurwati_joni',
+    name: 'Rumah Bu Nurwati & Joni',
+    owner: 'Keluarga Bu Nurwati & Joni',
+    assetKind: 'Rumah Tinggal Warga Desa',
+    location: 'Area 1B · Sisi Timur Jalan Sebelum Tikungan',
+    imageUrl: RUMAH_JONI_IMAGE_URL,
+    summary:
+      'Rumah hunian berdinding bata ekspos dan plester abu dengan atap genteng terakota serta antena parabola di sisi kanan jalan Area 1B sebelum tikungan.',
+    details:
+      'Dibangun kokoh dengan tinggi bangunan 1,25× rumah pemain agar terasa lapang untuk keluarga kecil Bu Nurwati dan putranya Joni. Terletak strategis tepat di selatan Halte KBT1 Area 1B dan terhubung jalur setapak langsung ke jalan aspal utama.',
+    specs: [
+      { label: 'Penghuni', value: 'Bu Nurwati & Joni (Anak)' },
+      { label: 'Skala Bangunan', value: '1,25× tinggi rumah pemain · Tapak 6×4 petak' },
+      { label: 'Letak Area 1B', value: 'Sisi kanan (timur) jalan aspal sebelum tikungan barat' },
+      { label: 'Interaksi', value: 'Ketuk pintu / klik bangunan untuk obrolan keluarga' },
+    ],
+  },
+  {
     id: 'aset_balai_desa',
     name: 'Balai Desa Nusantara',
     owner: 'Pemerintah Desa (Pak Harto & Bu Rini)',
@@ -873,6 +1074,60 @@ export const ENCYCLOPEDIA_ASSETS: EncyclopediaAssetEntry[] = [
       { label: 'Area 1D', value: 'Pohon Mangga, Durian & Kelapa Gading' },
       { label: 'Area 1C', value: 'Pohon Kalabas Tua (jatuhan buah berkala)' },
       { label: 'Status Lahan', value: 'Kawasan perkebunan resmi PT TMD' },
+    ],
+  },
+  {
+    id: 'aset_rumah_pak_wandi',
+    name: 'Rumah & Kebun Kopi–Tembakau Pak Wandi',
+    owner: 'Milik Pak Wandi (Kakak Ayah Pemain)',
+    assetKind: 'Rumah Tinggal & Perkebunan Kembar 6×6',
+    location: 'Area 2A · Pelataran Selatan Hutan & Sungai',
+    imageUrl: RUMAH_PAK_WANDI_IMAGE_URL,
+    summary:
+      'Kediaman berdinding hijau sejuk beratap genteng terakota milik Pak Wandi, diapit kebun 6×6 Tembakau Lokal di sisi kiri dan 6×6 Kopi Arabika di sisi kanan.',
+    details:
+      'Dapat diakses dari persimpangan jalan tanah utama Area 2A melewati jembatan kayu selatan yang membentang di atas aliran sungai. Pada petang hari, enam jendela simetris dan pintu kayu ganda di tengah rumah memancarkan cahaya hangat.',
+    specs: [
+      { label: 'Pemilik', value: 'Pak Wandi (Pakde / Kakak Ayah Pemain)' },
+      { label: 'Lahan Sisi Kiri', value: '6×6 Tembakau Lokal (36 petak)' },
+      { label: 'Lahan Sisi Kanan', value: '6×6 Kopi Arabika (36 petak)' },
+      { label: 'Jalur Akses', value: 'Jembatan kayu selatan jalan tanah utama Area 2A' },
+    ],
+  },
+  {
+    id: 'aset_rumah_blok_barat',
+    name: 'Rumah Blok Barat',
+    owner: 'Ditempati Maharani CS & Riana GM (Future Technology Corp)',
+    assetKind: 'Kediaman Modern & Oase Taman Area 2B',
+    location: 'Area 2B · Sisi Utara Sebelum Halte KBT1',
+    imageUrl: RUMAH_BLOK_BARAT_IMAGE_URL,
+    summary:
+      'Bangunan plester biru langit beratap genteng terakota lengkap dengan jendela berdaun kayu biru dan pemanas air tenaga surya di atap, dikelilingi oase taman asri tepat sebelum Halte KBT1 Area 2B.',
+    details:
+      'Menjadi pos tinggal sekaligus ruang penyusunan laporan ilmiah Maharani CS (ilmuwan muda Jerman dari Future Technology Corp) dan rekan pengawalnya Riana GM. Halaman rumput hijaunya ditata dengan pohon peneduh berkanopi rimbun, pohon hias pendek, rumpun bunga warna-warni, dan rumput hiasan variegata.',
+    specs: [
+      { label: 'Penghuni', value: 'Maharani CS (Ilmuwan Jerman) & Riana GM (Pengawal Wamil)' },
+      { label: 'Lokasi', value: 'Utara jalan masuk Area 2B, tepat di sebelah barat KBT1' },
+      { label: 'Arsitektur', value: 'Dinding biru langit, daun jendela biru, panel surya atap & pot zaitun' },
+      { label: 'Pencahayaan', value: 'Pendar hangat dari jendela & pintu utama saat senja dan malam' },
+    ],
+  },
+  {
+    id: 'aset_rumah_kosong_01',
+    name: 'Rumah Kosong 01',
+    owner: 'Belum Berpenghuni · Kawasan Barat Alun-Alun',
+    assetKind: 'Rumah Tinggal Kosong & Halaman Batu',
+    location: 'Area 1A · Sisi Utara Jalan Aspal Barat Alun-Alun',
+    imageUrl: RUMAH_KOSONG_01_IMAGE_URL,
+    summary:
+      'Rumah berdinding krem hangat dengan atap genteng terakota dan pintu kayu ganda di tepi barat Alun-Alun Area 1A, saat ini berstatus properti kosong tanpa penghuni.',
+    details:
+      'Dipindahkan ke koridor barat laut Area 1A tepat di utara jalan aspal penghubung Area 4B. Dilengkapi pelataran batu di muka pintu dan papan informasi resmi di sisi kanan teras, serta dua pohon peneduh alami di belakang bangunan.',
+    specs: [
+      { label: 'Status', value: 'Properti kosong (belum ditempati warga maupun pendatang)' },
+      { label: 'Lokasi', value: 'Sisi utara jalan aspal barat Alun-Alun Area 1A (koridor Area 4B)' },
+      { label: 'Fasilitas Luar', value: 'Apron jalan batu, papan informasi teras & pepohonan latar' },
+      { label: 'Pencahayaan', value: 'Lampu dalam padam pada malam hari (rumah tidak berpenghuni)' },
     ],
   },
   {
@@ -1258,6 +1513,50 @@ export const ENCYCLOPEDIA_WILD_PLANTS: EncyclopediaWildPlantEntry[] = [
       { label: 'Alat Pembersih', value: 'Kapak' },
       { label: 'Hasil', value: 'Kayu Hutan' },
       { label: 'Lokasi', value: 'Lahan belum tergarap Area 0 & Hutan 2A' },
+    ],
+  },
+  {
+    id: 'tembakau_lokal',
+    name: 'Tembakau Lokal (Daun Panen)',
+    subgroup: 'TIMBER_FLORA',
+    subgroupLabel: 'Komoditas Kebun Pak Wandi',
+    location: 'Area 2A · Lahan 6×6 Sisi Kiri Rumah Pak Wandi',
+    itemId: 'panen_tembakau_lokal',
+    customArt: 'TEMBAKAU_LOKAL',
+    harvestMethod: 'Sekali panen (12 hari) di musim Mareng & Kemarau; dibeli di kios Pak Wandi',
+    sellPrice: ITEMS.panen_tembakau_lokal.sellPrice,
+    summary:
+      'Tanaman Tembakau Lokal berdaun lebar kehijauan yang ditanam Pak Wandi pada blok 6×6 sisi kiri rumah saat musim Mareng dan Kemarau.',
+    details:
+      'Memerlukan waktu tumbuh 12 hari untuk sekali panen per gelombang tanam. Saat memasuki musim Labuh dan Penghujan, lahan kiri Pak Wandi beralih ditanami komoditas musiman seperti petani lainnya. Daun panen dapat dibeli dari Pak Wandi dan dijual kembali ke Vidia atau TaniNet.',
+    specs: [
+      { label: 'Musim Tanam', value: 'Mareng & Kemarau (rotasi sayur/padi saat Labuh & Penghujan)' },
+      { label: 'Waktu Tumbuh', value: '12 hari (Sekali Panen per gelombang)' },
+      { label: 'Harga Beli (Pak Wandi)', value: `${ITEMS.panen_tembakau_lokal.buyPrice} EG` },
+      { label: 'Harga Jual (Vidia / TaniNet)', value: `${ITEMS.panen_tembakau_lokal.sellPrice} EG / ${getOnlineSellPrice(ITEMS.panen_tembakau_lokal.sellPrice ?? 0)} EG` },
+    ],
+  },
+  {
+    id: 'kopi_arabika',
+    name: 'Kopi Arabika (Biji Panen)',
+    subgroup: 'TIMBER_FLORA',
+    subgroupLabel: 'Komoditas Kebun Pak Wandi',
+    location: 'Area 2A · Lahan 6×6 Sisi Kanan Rumah Pak Wandi',
+    itemId: 'panen_kopi_arabika',
+    customArt: 'KOPI_ARABIKA',
+    harvestMethod: 'Pohon abadi sepanjang tahun; panen tiap 2 hari saat musim Labuh',
+    sellPrice: ITEMS.panen_kopi_arabika.sellPrice,
+    restoreHealth: ITEMS.panen_kopi_arabika.restoreHealth,
+    restoreMood: ITEMS.panen_kopi_arabika.restoreMood,
+    summary:
+      'Perdu Kopi Arabika dataran sejuk di blok 6×6 sisi kanan rumah Pak Wandi yang terus tumbuh sepanjang tahun.',
+    details:
+      'Pohon kopi tetap rindang sepanjang 4 musim dan selalu berbuah ceri merah siap petik setiap 2 hari sekali sepanjang musim Labuh. Biji Kopi Arabika dapat dibeli dari Pak Wandi saat panen Labuh untuk dinikmati langsung (+Mood/+Speed) atau dijual kembali ke Vidia & TaniNet.',
+    specs: [
+      { label: 'Siklus Pohon', value: 'Abadi sepanjang tahun · Panen setiap 2 hari di musim Labuh' },
+      { label: 'Harga Beli (Pak Wandi)', value: `${ITEMS.panen_kopi_arabika.buyPrice} EG` },
+      { label: 'Harga Jual (Vidia / TaniNet)', value: `${ITEMS.panen_kopi_arabika.sellPrice} EG / ${getOnlineSellPrice(ITEMS.panen_kopi_arabika.sellPrice ?? 0)} EG` },
+      { label: 'Efek Konsumsi', value: '+15 Health, +40 Mood, +20 Speed' },
     ],
   },
   {

@@ -26,17 +26,34 @@ import { TitleScreen } from './components/TitleScreen';
 import { VidiaModal } from './components/VidiaModal';
 import { NidyaModal } from './components/NidyaModal';
 import { BuNurwatiModal } from './components/BuNurwatiModal';
+import { JoniModal } from './components/JoniModal';
+import { PakWandiModal } from './components/PakWandiModal';
 import { SenoModal } from './components/SenoModal';
 import { WahyuModal } from './components/WahyuModal';
 import { BangDwiModal } from './components/BangDwiModal';
 import { TetehTinaModal } from './components/TetehTinaModal';
 import { HartoRiniModal } from './components/HartoRiniModal';
+import { MaharaniModal, RianaModal } from './components/MaharaniRianaModals';
 import { Pt3Modal } from './components/Pt3Modal';
 import { VendingModal } from './components/VendingModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { ArcadeModal } from './components/ArcadeModal';
 import { ArcadeArenaHud } from './components/ArcadeArenaHud';
 import { EncyclopediaScene } from './components/EncyclopediaScene';
+import { NpcConversationScene } from './components/NpcConversationScene';
+import { ConversationTopicKey, NPC_DIALOGUE_PROFILES } from './data/npcDialogues';
+import {
+  CANONICAL_NPC_IDS,
+  formatRelationDayKey,
+  getPrimaryRelationKeyForTalkId,
+  getRelationKeysForTalkId,
+  getRelationLevelFromXp,
+  getRelationMinXpForLevel,
+  MAX_RELATION_XP,
+  RELATION_DAILY_CHAT_XP,
+  RELATION_DAILY_TOPIC_XP,
+  RELATION_DAILY_TRADE_XP,
+} from './utils/relationHelpers';
 
 import {
   CROPS,
@@ -85,8 +102,17 @@ import {
   POS_JAGA_LAYOUT,
   ARCADE_BUILDING_LAYOUT,
   BALAI_DESA_LAYOUT,
-
   PT3_LAYOUT,
+  RUMAH_JONI_LAYOUT,
+  stripObjectsInRumahJoni,
+  RUMAH_PAK_WANDI_LAYOUT,
+  stripObjectsInRumahPakWandi,
+  RUMAH_BLOK_BARAT_LAYOUT,
+  stripObjectsInRumahBlokBarat,
+  RUMAH_KOSONG_01_LAYOUT,
+  stripObjectsInRumahKosong01,
+  PAK_WAHYU_AREA0_PLOT_LAYOUT,
+  stripObjectsInPakWahyuArea0Plot,
   TAMBAK_MINA_JAYA_LAYOUT,
   TERNAK_SENO_LAYOUT,
   TILE_SIZE,
@@ -163,6 +189,37 @@ import {
   syncBuNurwatiRuntimeToTime,
 } from './engine/buNurwatiRenderer';
 import {
+  createInitialJoniRuntime,
+  getJoniDialogueInfo,
+  JoniRuntimeState,
+  preloadJoniAssets,
+  stepJoniRuntime,
+  syncJoniRuntimeToTime,
+} from './engine/joniRenderer';
+import {
+  createInitialPakWandiRuntime,
+  getPakWandiDialogueInfo,
+  getPakWandiEstateCycleInfo,
+  PakWandiRuntimeState,
+  preloadPakWandiAssets,
+  stepPakWandiRuntime,
+  syncPakWandiRuntimeToTime,
+} from './engine/pakWandiRenderer';
+import {
+  createInitialMaharaniRuntime,
+  createInitialRianaRuntime,
+  getMaharaniScheduleInfo,
+  getRianaScheduleInfo,
+  isMaharaniForestExcursionDay,
+  MaharaniRuntimeState,
+  preloadMaharaniRianaAssets,
+  RianaRuntimeState,
+  stepMaharaniRuntime,
+  stepRianaRuntime,
+  syncMaharaniRuntimeToTime,
+  syncRianaRuntimeToTime,
+} from './engine/maharaniRianaRenderer';
+import {
   createInitialSenoAnimals,
   createInitialSenoRuntime,
   getSenoDialogueInfo,
@@ -174,6 +231,7 @@ import {
 } from './engine/senoRanch';
 import {
   createInitialWahyuRuntime,
+  getPakWahyuArea0PlotStatusText,
   getWahyuScheduleInfo,
   preloadWahyuAssets,
   stepWahyuRuntime,
@@ -211,6 +269,7 @@ import {
   GamePhase,
   InventorySlot,
   ItemDef,
+  NpcTalkId,
   PlotState,
   Pt3ContributionEntry,
   Pt3FoundationState,
@@ -284,6 +343,10 @@ import {
   preloadLabBuildingSprite,
   preloadPlayerHouseSprite,
   preloadPt3BuildingSprite,
+  preloadRumahBlokBaratSprite,
+  preloadRumahJoniSprite,
+  preloadRumahKosong01Sprite,
+  preloadRumahPakWandiSprite,
   preloadSwalayanDesaSprite,
   preloadVendingMachineSprite,
   preloadWellSprite,
@@ -323,11 +386,19 @@ type PendingGoal =
   | { type: 'VIDIA' }
   | { type: 'NIDYA' }
   | { type: 'BU_NURWATI' }
+  | { type: 'JONI' }
+  | { type: 'PAK_WANDI' }
+  | { type: 'MAHARANI' }
+  | { type: 'RIANA' }
   | { type: 'SENO' }
   | { type: 'WAHYU'; target?: 'NPC' | 'HOUSE' }
   | { type: 'BANG_DWI'; target?: 'NPC' | 'POST' }
   | { type: 'TETEH_TINA' }
   | { type: 'HARTO_RINI'; target?: 'NPC' | 'BALAI' }
+  | { type: 'RUMAH_JONI' }
+  | { type: 'RUMAH_PAK_WANDI' }
+  | { type: 'RUMAH_BLOK_BARAT' }
+  | { type: 'RUMAH_KOSONG_01' }
   | { type: 'PT3' }
   | { type: 'ARCADE' }
   | { type: 'FISH'; fishId: string }
@@ -643,6 +714,12 @@ function createInitialSaveData(identity?: PlayerFarmIdentity): SaveData {
       totalDonatedItems: 0,
       contributions: [],
     },
+    npcRelationships: Object.fromEntries(CANONICAL_NPC_IDS.map((id) => [id, 1])),
+    npcRelationXp: Object.fromEntries(CANONICAL_NPC_IDS.map((id) => [id, 0])),
+    npcLastChatDay: {},
+    npcLastTopicDay: {},
+    npcLastTradeDay: {},
+    pakWandiShopPurchases: {},
   };
 }
 
@@ -777,6 +854,11 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
   if (needsTreeDensityUpgrade) {
     worldObjects = upgradeWorldObjectsToLatestTreeLayout(worldObjects);
   }
+  worldObjects = stripObjectsInRumahJoni(worldObjects);
+  worldObjects = stripObjectsInRumahPakWandi(worldObjects);
+  worldObjects = stripObjectsInPakWahyuArea0Plot(worldObjects);
+  worldObjects = stripObjectsInRumahBlokBarat(worldObjects);
+  worldObjects = stripObjectsInRumahKosong01(worldObjects);
 
   const rawScene: SceneId =
     typeof raw.scene === 'string' && Object.prototype.hasOwnProperty.call(SCENE_MAPS, raw.scene)
@@ -1095,6 +1177,67 @@ function normalizeSaveData(raw: Partial<SaveData>): SaveData {
     soldAssets: normalizedSoldAssets,
     dailyIncome: typeof raw.dailyIncome === 'number' && Number.isFinite(raw.dailyIncome) ? Math.max(0, Math.floor(raw.dailyIncome)) : 0,
     dailyExpenses: typeof raw.dailyExpenses === 'number' && Number.isFinite(raw.dailyExpenses) ? Math.max(0, Math.floor(raw.dailyExpenses)) : 0,
+    ...(() => {
+      const legacyLookup = (
+        map: Record<string, unknown> | undefined,
+        canonicalId: string
+      ): unknown => {
+        if (!map || typeof map !== 'object') return undefined;
+        if (map[canonicalId] !== undefined) return map[canonicalId];
+        if (canonicalId === 'pak_seno' && map['seno'] !== undefined) return map['seno'];
+        if (canonicalId === 'pak_wahyu' && map['wahyu'] !== undefined) return map['wahyu'];
+        if ((canonicalId === 'pak_harto' || canonicalId === 'bu_rini') && map['harto_rini'] !== undefined) {
+          return map['harto_rini'];
+        }
+        return undefined;
+      };
+
+      const npcRelationXp: Record<string, number> = {};
+      const npcRelationships: Record<string, number> = {};
+      for (const id of CANONICAL_NPC_IDS) {
+        const rawXp = legacyLookup(raw.npcRelationXp as Record<string, unknown> | undefined, id);
+        const rawLevel = legacyLookup(raw.npcRelationships as Record<string, unknown> | undefined, id);
+        let safeXp = 0;
+        if (typeof rawXp === 'number' && Number.isFinite(rawXp)) {
+          safeXp = Math.max(0, Math.min(MAX_RELATION_XP, Math.floor(rawXp)));
+        } else if (typeof rawLevel === 'number' && Number.isFinite(rawLevel)) {
+          safeXp = getRelationMinXpForLevel(rawLevel);
+        }
+        npcRelationXp[id] = safeXp;
+        npcRelationships[id] = getRelationLevelFromXp(safeXp);
+      }
+
+      const sanitizeDayMap = (rawMap: Record<string, unknown> | undefined): Record<string, string> => {
+        const out: Record<string, string> = {};
+        if (!rawMap || typeof rawMap !== 'object') return out;
+        for (const id of CANONICAL_NPC_IDS) {
+          const val = legacyLookup(rawMap, id);
+          if (typeof val === 'string' && val.length > 0) {
+            out[id] = val;
+          }
+        }
+        return out;
+      };
+
+      return {
+        npcRelationships,
+        npcRelationXp,
+        npcLastChatDay: sanitizeDayMap(raw.npcLastChatDay as Record<string, unknown> | undefined),
+        npcLastTopicDay: sanitizeDayMap(raw.npcLastTopicDay as Record<string, unknown> | undefined),
+        npcLastTradeDay: sanitizeDayMap(raw.npcLastTradeDay as Record<string, unknown> | undefined),
+      };
+    })(),
+    pakWandiShopPurchases: (() => {
+      const out: Record<string, number> = {};
+      if (raw.pakWandiShopPurchases && typeof raw.pakWandiShopPurchases === 'object') {
+        for (const [k, v] of Object.entries(raw.pakWandiShopPurchases)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            out[k] = Math.floor(v);
+          }
+        }
+      }
+      return out;
+    })(),
   };
 }
 
@@ -1259,6 +1402,7 @@ export default function App() {
   const [autoPlay, setAutoPlay] = useState<boolean>(false);
   const [hudHidden, setHudHidden] = useState<boolean>(false);
   const [encyclopediaInitialId, setEncyclopediaInitialId] = useState<string>('player');
+  const [activeNpcTalk, setActiveNpcTalk] = useState<NpcTalkId | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
     return typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false;
   });
@@ -1381,6 +1525,10 @@ export default function App() {
   const vidiaRuntimeRef = useRef<VidiaRuntimeState>(createInitialVidiaRuntime());
   const nidyaRuntimeRef = useRef<NidyaRuntimeState>(createInitialNidyaRuntime());
   const buNurwatiRuntimeRef = useRef<BuNurwatiRuntimeState>(createInitialBuNurwatiRuntime());
+  const joniRuntimeRef = useRef<JoniRuntimeState>(createInitialJoniRuntime());
+  const pakWandiRuntimeRef = useRef<PakWandiRuntimeState>(createInitialPakWandiRuntime());
+  const maharaniRuntimeRef = useRef<MaharaniRuntimeState>(createInitialMaharaniRuntime());
+  const rianaRuntimeRef = useRef<RianaRuntimeState>(createInitialRianaRuntime());
   const wahyuRuntimeRef = useRef<WahyuRuntimeState>(createInitialWahyuRuntime());
   const bangDwiRuntimeRef = useRef<BangDwiRuntimeState>(createInitialBangDwiRuntime());
   const tetehTinaRuntimeRef = useRef<TetehTinaRuntimeState>(createInitialTetehTinaRuntime());
@@ -1487,6 +1635,210 @@ export default function App() {
     }
   }, [updateCloudSlotState]);
 
+  const awardNpcRelationXp = useCallback(
+    (talkId: NpcTalkId, xpAmount: number, kind: 'CHAT' | 'TOPIC' | 'TRADE'): boolean => {
+      if (xpAmount <= 0) return false;
+      const cur = gameRef.current;
+      const dayKey = formatRelationDayKey(cur.year, cur.season, cur.dayInSeason);
+      const primaryKey = getPrimaryRelationKeyForTalkId(talkId);
+      const dayMapField =
+        kind === 'CHAT'
+          ? 'npcLastChatDay'
+          : kind === 'TOPIC'
+          ? 'npcLastTopicDay'
+          : 'npcLastTradeDay';
+      const existingDayMap = { ...(cur[dayMapField] ?? {}) };
+      if (existingDayMap[primaryKey] === dayKey) {
+        return false;
+      }
+
+      const targetKeys = getRelationKeysForTalkId(talkId);
+      const nextXpMap = { ...(cur.npcRelationXp ?? {}) };
+      const nextRelMap = { ...(cur.npcRelationships ?? {}) };
+      const prevPrimaryLevel = getRelationLevelFromXp(nextXpMap[primaryKey] ?? 0);
+
+      for (const k of targetKeys) {
+        const prevXp = nextXpMap[k] ?? 0;
+        const updatedXp = Math.min(MAX_RELATION_XP, prevXp + xpAmount);
+        nextXpMap[k] = updatedXp;
+        nextRelMap[k] = getRelationLevelFromXp(updatedXp);
+        existingDayMap[k] = dayKey;
+      }
+
+      const nextPrimaryLevel = nextRelMap[primaryKey] ?? prevPrimaryLevel;
+      const next: SaveData = {
+        ...cur,
+        npcRelationXp: nextXpMap,
+        npcRelationships: nextRelMap,
+        [dayMapField]: existingDayMap,
+      };
+      gameRef.current = next;
+      setGame(next);
+      persistSave(next);
+
+      if (nextPrimaryLevel > prevPrimaryLevel) {
+        const npcName = NPC_DIALOGUE_PROFILES[talkId].name;
+        if (nextPrimaryLevel === 4) {
+          showToast(`Relasi ${npcName} naik ke Level 4! Obrolan pribadi & intim kini terbuka.`);
+        } else {
+          showToast(`Relasi ${npcName} naik ke Level ${nextPrimaryLevel}!`);
+        }
+      }
+      return true;
+    },
+    [persistSave, showToast]
+  );
+
+  const openNpcConversation = useCallback(
+    (talkId: NpcTalkId) => {
+      setActiveNpcTalk(talkId);
+      setPhase('NPC_TALK');
+      awardNpcRelationXp(talkId, RELATION_DAILY_CHAT_XP, 'CHAT');
+    },
+    [awardNpcRelationXp]
+  );
+
+  const getLiveNpcTalkContext = useCallback(
+    (talkId: NpcTalkId): { locationLabel: string; liveGreeting?: string } => {
+      switch (talkId) {
+        case 'vidia': {
+          const info = getVidiaPhaseInfo(
+            game.year,
+            game.season,
+            game.timeMinutes,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'nidya': {
+          const info = getNidyaPhaseInfo(
+            game.year,
+            game.season,
+            game.timeMinutes,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'bu_nurwati': {
+          const bn = buNurwatiRuntimeRef.current;
+          const info = getBuNurwatiDialogueInfo(
+            game.playerName,
+            game.timeMinutes,
+            bn.phase,
+            bn.scene
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'pak_seno': {
+          const info = getSenoDialogueInfo(
+            game.playerName,
+            game.farmName,
+            game.timeMinutes
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'pak_wahyu': {
+          const info = getWahyuScheduleInfo(
+            game.year,
+            game.season,
+            game.dayInSeason,
+            game.timeMinutes,
+            wahyuRuntimeRef.current.visible ? wahyuRuntimeRef.current.scene : undefined,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'bang_dwi': {
+          const info = getBangDwiScheduleInfo(
+            game.timeMinutes,
+            bangDwiRuntimeRef.current.visible ? bangDwiRuntimeRef.current.scene : undefined,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'teteh_tina': {
+          const info = getTetehTinaScheduleInfo(
+            game.timeMinutes,
+            tetehTinaRuntimeRef.current,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'harto_rini': {
+          const info = getHartoRiniScheduleInfo(
+            game.timeMinutes,
+            hartoRiniRuntimeRef.current,
+            game.playerName,
+            game.farmName
+          );
+          return { locationLabel: info.locationLabel, liveGreeting: info.greeting };
+        }
+        case 'joni': {
+          const jn = joniRuntimeRef.current;
+          const info = getJoniDialogueInfo(
+            game.playerName,
+            game.timeMinutes,
+            jn.phase,
+            jn.scene
+          );
+          return {
+            locationLabel: info.locationLabel,
+            liveGreeting: info.greeting,
+          };
+        }
+        case 'pak_wandi': {
+          const info = getPakWandiDialogueInfo(
+            game.playerName,
+            game.farmName,
+            game.timeMinutes,
+            game.season,
+            game.dayInSeason
+          );
+          return {
+            locationLabel: info.locationLabel,
+            liveGreeting: info.greeting,
+          };
+        }
+        case 'maharani_cs': {
+          const mr = maharaniRuntimeRef.current;
+          const info = getMaharaniScheduleInfo(
+            game.playerName,
+            game.farmName,
+            game.dayInSeason,
+            game.timeMinutes,
+            mr.phase,
+            mr.scene
+          );
+          return {
+            locationLabel: info.locationLabel,
+            liveGreeting: info.greeting,
+          };
+        }
+        case 'riana_gm': {
+          const rr = rianaRuntimeRef.current;
+          const info = getRianaScheduleInfo(
+            game.playerName,
+            game.farmName,
+            game.dayInSeason,
+            game.timeMinutes,
+            rr.phase,
+            rr.scene
+          );
+          return {
+            locationLabel: info.locationLabel,
+            liveGreeting: info.greeting,
+          };
+        }
+      }
+    },
+    [game.dayInSeason, game.farmName, game.playerName, game.season, game.timeMinutes, game.year]
+  );
+
   // Flush active save to Google Cloud when tab is hidden or page is closing
   useEffect(() => {
     const flushCloudOnExit = () => {
@@ -1569,12 +1921,19 @@ export default function App() {
       preloadVidiaSprite,
       preloadNidyaAssets,
       preloadBuNurwatiAssets,
+      preloadJoniAssets,
+      preloadPakWandiAssets,
+      preloadMaharaniRianaAssets,
       preloadWahyuAssets,
       preloadBangDwiAssets,
       preloadTetehTinaAssets,
       preloadHartoRiniAssets,
       preloadPakSenoAssets,
       preloadPt3BuildingSprite,
+      preloadRumahJoniSprite,
+      preloadRumahPakWandiSprite,
+      preloadRumahBlokBaratSprite,
+      preloadRumahKosong01Sprite,
     ];
     let cancelled = false;
     let idx = 0;
@@ -1904,6 +2263,10 @@ export default function App() {
       vidiaRuntimeRef.current = createInitialVidiaRuntime();
       nidyaRuntimeRef.current = createInitialNidyaRuntime();
       buNurwatiRuntimeRef.current = createInitialBuNurwatiRuntime();
+      joniRuntimeRef.current = createInitialJoniRuntime();
+      pakWandiRuntimeRef.current = createInitialPakWandiRuntime();
+      maharaniRuntimeRef.current = createInitialMaharaniRuntime();
+      rianaRuntimeRef.current = createInitialRianaRuntime();
       wahyuRuntimeRef.current = createInitialWahyuRuntime();
       bangDwiRuntimeRef.current = createInitialBangDwiRuntime();
       tetehTinaRuntimeRef.current = createInitialTetehTinaRuntime();
@@ -2096,6 +2459,9 @@ export default function App() {
       if (nextExpandedFarmBuilt) {
         nextObjects = stripObjectsInExpandedFarmBed(nextObjects);
       }
+      nextObjects = stripObjectsInPakWahyuArea0Plot(nextObjects);
+      nextObjects = stripObjectsInRumahBlokBarat(nextObjects);
+      nextObjects = stripObjectsInRumahKosong01(nextObjects);
 
       // Replenish forest forageables gently
       const forestForageCount = nextObjects.filter(
@@ -2140,6 +2506,7 @@ export default function App() {
         bathCountToday: 0,
         dailyIncome: 0,
         dailyExpenses: 0,
+        pakWandiShopPurchases: {},
       };
 
       gameRef.current = nextState;
@@ -3121,6 +3488,22 @@ export default function App() {
       if (buNurwati.visible && buNurwati.scene === scene) {
         list.push({ id: 'buNurwati', x: buNurwati.x, y: buNurwati.y, radius: NPC_COLLISION_RADIUS });
       }
+      const joni = joniRuntimeRef.current;
+      if (joni.visible && joni.scene === scene) {
+        list.push({ id: 'joni', x: joni.x, y: joni.y, radius: NPC_COLLISION_RADIUS });
+      }
+      const pakWandi = pakWandiRuntimeRef.current;
+      if (pakWandi.visible && pakWandi.scene === scene) {
+        list.push({ id: 'pakWandi', x: pakWandi.x, y: pakWandi.y, radius: NPC_COLLISION_RADIUS });
+      }
+      const maharani = maharaniRuntimeRef.current;
+      if (maharani.visible && maharani.scene === scene) {
+        list.push({ id: 'maharani_cs', x: maharani.x, y: maharani.y, radius: NPC_COLLISION_RADIUS });
+      }
+      const riana = rianaRuntimeRef.current;
+      if (riana.visible && riana.scene === scene) {
+        list.push({ id: 'riana_gm', x: riana.x, y: riana.y, radius: NPC_COLLISION_RADIUS });
+      }
       const wahyu = wahyuRuntimeRef.current;
       if (wahyu.visible && wahyu.scene === scene) {
         list.push({ id: 'wahyu', x: wahyu.x, y: wahyu.y, radius: NPC_COLLISION_RADIUS });
@@ -3323,18 +3706,24 @@ export default function App() {
             'MAP_OPEN',
             'KBT_OPEN',
             'VENDING_OPEN',
+            'NPC_TALK',
             'VIDIA_OPEN',
             'NIDYA_OPEN',
             'BU_NURWATI_OPEN',
+            'JONI_OPEN',
+            'PAK_WANDI_OPEN',
             'SENO_OPEN',
             'WAHYU_OPEN',
             'BANG_DWI_OPEN',
             'TETEH_TINA_OPEN',
             'HARTO_RINI_OPEN',
+            'MAHARANI_OPEN',
+            'RIANA_OPEN',
             'PT3_OPEN',
             'ARCADE_OPEN',
           ].includes(phaseRef.current)
         ) {
+          setActiveNpcTalk(null);
           setPhase('PLAYING');
         }
         return;
@@ -4936,7 +5325,7 @@ export default function App() {
                 if (activeGoal.type === 'VIDIA' && vidiaRuntimeRef.current.visible) {
                   npcTargetX = vidiaRuntimeRef.current.x;
                   npcTargetY = vidiaRuntimeRef.current.y;
-                  openModalAction = () => setPhase('VIDIA_OPEN');
+                  openModalAction = () => openNpcConversation('vidia');
                 } else if (activeGoal.type === 'NIDYA' && nidyaRuntimeRef.current.visible) {
                   const nd = nidyaRuntimeRef.current;
                   const dNidya = Math.hypot(nd.x - px, nd.y - py);
@@ -4948,7 +5337,7 @@ export default function App() {
                     npcTargetX = nd.x;
                     npcTargetY = nd.y;
                   }
-                  openModalAction = () => setPhase('NIDYA_OPEN');
+                  openModalAction = () => openNpcConversation('nidya');
                 } else if (activeGoal.type === 'BU_NURWATI' && buNurwatiRuntimeRef.current.visible) {
                   const bn = buNurwatiRuntimeRef.current;
                   npcTargetX = bn.x;
@@ -4958,38 +5347,82 @@ export default function App() {
                     const dy = bn.y - py;
                     bn.facingDir =
                       Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
-                    setPhase('BU_NURWATI_OPEN');
+                    openNpcConversation('bu_nurwati');
+                  };
+                } else if (activeGoal.type === 'JONI' && joniRuntimeRef.current.visible) {
+                  const jn = joniRuntimeRef.current;
+                  npcTargetX = jn.x;
+                  npcTargetY = jn.y;
+                  openModalAction = () => {
+                    const dx = jn.x - px;
+                    const dy = jn.y - py;
+                    jn.facingDir =
+                      Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                    openNpcConversation('joni');
+                  };
+                } else if (activeGoal.type === 'PAK_WANDI' && pakWandiRuntimeRef.current.visible) {
+                  const pw = pakWandiRuntimeRef.current;
+                  npcTargetX = pw.x;
+                  npcTargetY = pw.y;
+                  openModalAction = () => {
+                    const dx = pw.x - px;
+                    const dy = pw.y - py;
+                    pw.facingDir =
+                      Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                    openNpcConversation('pak_wandi');
+                  };
+                } else if (activeGoal.type === 'MAHARANI' && maharaniRuntimeRef.current.visible) {
+                  const mr = maharaniRuntimeRef.current;
+                  npcTargetX = mr.x;
+                  npcTargetY = mr.y;
+                  openModalAction = () => {
+                    const dx = mr.x - px;
+                    const dy = mr.y - py;
+                    mr.facingDir =
+                      Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                    openNpcConversation('maharani_cs');
+                  };
+                } else if (activeGoal.type === 'RIANA' && rianaRuntimeRef.current.visible) {
+                  const rr = rianaRuntimeRef.current;
+                  npcTargetX = rr.x;
+                  npcTargetY = rr.y;
+                  openModalAction = () => {
+                    const dx = rr.x - px;
+                    const dy = rr.y - py;
+                    rr.facingDir =
+                      Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                    openNpcConversation('riana_gm');
                   };
                 } else if (activeGoal.type === 'WAHYU') {
                   if (activeGoal.target === 'NPC' && wahyuRuntimeRef.current.visible) {
                     npcTargetX = wahyuRuntimeRef.current.x;
                     npcTargetY = wahyuRuntimeRef.current.y;
-                    openModalAction = () => setPhase('WAHYU_OPEN');
+                    openModalAction = () => openNpcConversation('pak_wahyu');
                   } else if (activeGoal.target === 'HOUSE' && cur.scene === 'AREA_3A') {
                     npcTargetX = TAMBAK_MINA_JAYA_LAYOUT.talkPos.x;
                     npcTargetY = TAMBAK_MINA_JAYA_LAYOUT.talkPos.y;
                     openModalAction = () => {
                       facingDirRef.current = 'UP';
-                      setPhase('WAHYU_OPEN');
+                      openNpcConversation('pak_wahyu');
                     };
                   }
                 } else if (activeGoal.type === 'BANG_DWI') {
                   if (activeGoal.target === 'NPC' && bangDwiRuntimeRef.current.visible) {
                     npcTargetX = bangDwiRuntimeRef.current.x;
                     npcTargetY = bangDwiRuntimeRef.current.y;
-                    openModalAction = () => setPhase('BANG_DWI_OPEN');
+                    openModalAction = () => openNpcConversation('bang_dwi');
                   } else if (activeGoal.target === 'POST' && cur.scene === 'AREA_3A_WEST') {
                     npcTargetX = POS_JAGA_LAYOUT.talkPos.x;
                     npcTargetY = POS_JAGA_LAYOUT.talkPos.y;
                     openModalAction = () => {
                       facingDirRef.current = 'UP';
-                      setPhase('BANG_DWI_OPEN');
+                      openNpcConversation('bang_dwi');
                     };
                   }
                 } else if (activeGoal.type === 'TETEH_TINA' && tetehTinaRuntimeRef.current.visible) {
                   npcTargetX = tetehTinaRuntimeRef.current.x;
                   npcTargetY = tetehTinaRuntimeRef.current.y;
-                  openModalAction = () => setPhase('TETEH_TINA_OPEN');
+                  openModalAction = () => openNpcConversation('teteh_tina');
                 } else if (activeGoal.type === 'HARTO_RINI') {
                   if (activeGoal.target === 'NPC' && hartoRiniRuntimeRef.current.visible) {
                     const hr = hartoRiniRuntimeRef.current;
@@ -4997,13 +5430,13 @@ export default function App() {
                     const dR = Math.hypot(hr.riniX - px, hr.riniY - py);
                     npcTargetX = dH < dR ? hr.hartoX : hr.riniX;
                     npcTargetY = dH < dR ? hr.hartoY : hr.riniY;
-                    openModalAction = () => setPhase('HARTO_RINI_OPEN');
+                    openModalAction = () => openNpcConversation('harto_rini');
                   } else if (activeGoal.target === 'BALAI' && cur.scene === 'AREA_1A') {
                     npcTargetX = BALAI_DESA_LAYOUT.talkPos.x;
                     npcTargetY = BALAI_DESA_LAYOUT.talkPos.y;
                     openModalAction = () => {
                       facingDirRef.current = 'UP';
-                      setPhase('HARTO_RINI_OPEN');
+                      openNpcConversation('harto_rini');
                     };
                   }
                 } else if (activeGoal.type === 'SENO') {
@@ -5022,9 +5455,63 @@ export default function App() {
                       if (npcTargetX === TERNAK_SENO_LAYOUT.talkPos.x) {
                         facingDirRef.current = 'UP';
                       }
-                      setPhase('SENO_OPEN');
+                      openNpcConversation('pak_seno');
                     };
                   }
+                } else if (activeGoal.type === 'RUMAH_JONI' && cur.scene === 'AREA_1D') {
+                  npcTargetX = RUMAH_JONI_LAYOUT.talkPos.x;
+                  npcTargetY = RUMAH_JONI_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    const jn = joniRuntimeRef.current;
+                    if (jn.visible && jn.scene !== 'AREA_1D') {
+                      showToast('Joni sedang riset telemetri di Bukit Kalabas (Area 1C) hingga 16.00.');
+                      setPhase('JONI_OPEN');
+                    } else {
+                      openNpcConversation('joni');
+                    }
+                  };
+                } else if (activeGoal.type === 'RUMAH_PAK_WANDI' && cur.scene === 'FOREST') {
+                  npcTargetX = RUMAH_PAK_WANDI_LAYOUT.talkPos.x;
+                  npcTargetY = RUMAH_PAK_WANDI_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    const pw = pakWandiRuntimeRef.current;
+                    if (pw.visible) {
+                      showToast('Pak Wandi sedang bertani di kebun Area 2A (06.00–17.00). Membuka Kios Panen.');
+                      setPhase('PAK_WANDI_OPEN');
+                    } else {
+                      openNpcConversation('pak_wandi');
+                    }
+                  };
+                } else if (activeGoal.type === 'RUMAH_BLOK_BARAT' && cur.scene === 'CLIFF') {
+                  npcTargetX = RUMAH_BLOK_BARAT_LAYOUT.talkPos.x;
+                  npcTargetY = RUMAH_BLOK_BARAT_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    const mr = maharaniRuntimeRef.current;
+                    if (!mr.visible) {
+                      openNpcConversation('maharani_cs');
+                    } else {
+                      const info = getMaharaniScheduleInfo(
+                        game.playerName,
+                        game.farmName,
+                        game.dayInSeason,
+                        game.timeMinutes,
+                        mr.phase,
+                        mr.scene
+                      );
+                      showToast(`Rumah Blok Barat · Maharani CS & Riana GM bertugas: ${info.locationLabel}`);
+                      setPhase('MAHARANI_OPEN');
+                    }
+                  };
+                } else if (activeGoal.type === 'RUMAH_KOSONG_01' && cur.scene === 'AREA_1A') {
+                  npcTargetX = RUMAH_KOSONG_01_LAYOUT.talkPos.x;
+                  npcTargetY = RUMAH_KOSONG_01_LAYOUT.talkPos.y;
+                  openModalAction = () => {
+                    facingDirRef.current = 'UP';
+                    showToast('Rumah Kosong 01 · Properti kosong di sisi barat Alun-Alun (belum berpenghuni).');
+                  };
                 } else if (activeGoal.type === 'PT3' && cur.scene === 'AREA_1A') {
                   npcTargetX = PT3_LAYOUT.talkPos.x;
                   npcTargetY = PT3_LAYOUT.talkPos.y;
@@ -5128,7 +5615,7 @@ export default function App() {
                     pendingGoalRef.current = null;
                     playerBlockedTimerRef.current = 0;
                     facingDirRef.current = 'UP';
-                    setPhase('SENO_OPEN');
+                    openNpcConversation('pak_seno');
                     break;
                   }
 
@@ -5367,7 +5854,7 @@ export default function App() {
                         const dy = nr.y - py;
                         facingDirRef.current =
                           Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                        setPhase('VIDIA_OPEN');
+                        openNpcConversation('vidia');
                       } else if (!nr.visible) {
                         showToast('Vidia sudah pulang melewati KBT.');
                       }
@@ -5391,7 +5878,7 @@ export default function App() {
                         const dy = targetY - py;
                         facingDirRef.current =
                           Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                        setPhase('NIDYA_OPEN');
+                        openNpcConversation('nidya');
                       } else if (!nd.visible) {
                         showToast('Nidya sudah selesai meninjau hari ini.');
                       }
@@ -5408,9 +5895,77 @@ export default function App() {
                           Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
                         bn.facingDir =
                           Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
-                        setPhase('BU_NURWATI_OPEN');
+                        openNpcConversation('bu_nurwati');
                       } else if (!bn.visible) {
                         showToast('Bu Nurwati sedang beristirahat atau sudah selesai shift hari ini.');
+                      }
+                    } else if (goal.type === 'JONI') {
+                      const jn = joniRuntimeRef.current;
+                      if (
+                        jn.visible &&
+                        cur.scene === jn.scene &&
+                        Math.hypot(jn.x - px, jn.y - py) <= MAX_INTERACTION_STEP_DIST
+                      ) {
+                        const dx = jn.x - px;
+                        const dy = jn.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        jn.facingDir =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                        openNpcConversation('joni');
+                      } else if (!jn.visible) {
+                        showToast('Joni sedang berada di dalam rumah.');
+                      }
+                    } else if (goal.type === 'PAK_WANDI') {
+                      const pw = pakWandiRuntimeRef.current;
+                      if (
+                        pw.visible &&
+                        cur.scene === pw.scene &&
+                        Math.hypot(pw.x - px, pw.y - py) <= MAX_INTERACTION_STEP_DIST
+                      ) {
+                        const dx = pw.x - px;
+                        const dy = pw.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        pw.facingDir =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                        openNpcConversation('pak_wandi');
+                      } else if (!pw.visible) {
+                        showToast('Pak Wandi sedang beristirahat di dalam rumah (17.00–06.00).');
+                      }
+                    } else if (goal.type === 'MAHARANI') {
+                      const mr = maharaniRuntimeRef.current;
+                      if (
+                        mr.visible &&
+                        cur.scene === mr.scene &&
+                        Math.hypot(mr.x - px, mr.y - py) <= MAX_INTERACTION_STEP_DIST
+                      ) {
+                        const dx = mr.x - px;
+                        const dy = mr.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        mr.facingDir =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                        openNpcConversation('maharani_cs');
+                      } else if (!mr.visible) {
+                        showToast('Maharani CS sudah masuk ke dalam Rumah Blok Barat (18.00–06.30).');
+                      }
+                    } else if (goal.type === 'RIANA') {
+                      const rr = rianaRuntimeRef.current;
+                      if (
+                        rr.visible &&
+                        cur.scene === rr.scene &&
+                        Math.hypot(rr.x - px, rr.y - py) <= MAX_INTERACTION_STEP_DIST
+                      ) {
+                        const dx = rr.x - px;
+                        const dy = rr.y - py;
+                        facingDirRef.current =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+                        rr.facingDir =
+                          Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+                        openNpcConversation('riana_gm');
+                      } else if (!rr.visible) {
+                        showToast('Riana GM sedang berjaga malam di dalam Rumah Blok Barat (18.00–06.30).');
                       }
                     } else if (goal.type === 'SENO') {
                       const ps = pakSenoRuntimeRef.current;
@@ -5433,7 +5988,7 @@ export default function App() {
                         } else {
                           facingDirRef.current = 'UP';
                         }
-                        setPhase('SENO_OPEN');
+                        openNpcConversation('pak_seno');
                       }
                     } else if (goal.type === 'WAHYU') {
                       const wh = wahyuRuntimeRef.current;
@@ -5447,7 +6002,7 @@ export default function App() {
                           const dy = wh.y - py;
                           facingDirRef.current =
                             Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                          setPhase('WAHYU_OPEN');
+                          openNpcConversation('pak_wahyu');
                         } else if (!wh.visible) {
                           showToast('Pak Wahyu sedang beristirahat di dalam rumah Tambak Mina Jaya.');
                         }
@@ -5459,7 +6014,7 @@ export default function App() {
                         ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
-                        setPhase('WAHYU_OPEN');
+                        openNpcConversation('pak_wahyu');
                       }
                     } else if (goal.type === 'BANG_DWI') {
                       const bd = bangDwiRuntimeRef.current;
@@ -5473,7 +6028,7 @@ export default function App() {
                           const dy = bd.y - py;
                           facingDirRef.current =
                             Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                          setPhase('BANG_DWI_OPEN');
+                          openNpcConversation('bang_dwi');
                         } else if (!bd.visible) {
                           showToast('Bang Dwi sedang istirahat piket siang di Pos Jaga Area 4B.');
                         }
@@ -5485,7 +6040,7 @@ export default function App() {
                         ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
-                        setPhase('BANG_DWI_OPEN');
+                        openNpcConversation('bang_dwi');
                       }
                     } else if (goal.type === 'TETEH_TINA') {
                       const tr = tetehTinaRuntimeRef.current;
@@ -5498,7 +6053,7 @@ export default function App() {
                         const dy = tr.y - py;
                         facingDirRef.current =
                           Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                        setPhase('TETEH_TINA_OPEN');
+                        openNpcConversation('teteh_tina');
                       } else if (!tr.visible) {
                         showToast('Teteh Tina sudah pulang beristirahat dan berkeliling lagi besok pukul 12.00.');
                       }
@@ -5523,7 +6078,7 @@ export default function App() {
                           const dy = targetY - py;
                           facingDirRef.current =
                             Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
-                          setPhase('HARTO_RINI_OPEN');
+                          openNpcConversation('harto_rini');
                         } else if (!hr.visible) {
                           showToast('Pak Harto dan Bu Rini sudah masuk ke dalam Balai Desa.');
                         }
@@ -5535,7 +6090,69 @@ export default function App() {
                         ) <= MAX_INTERACTION_STEP_DIST
                       ) {
                         facingDirRef.current = 'UP';
-                        setPhase('HARTO_RINI_OPEN');
+                        openNpcConversation('harto_rini');
+                      }
+                    } else if (goal.type === 'RUMAH_JONI') {
+                      if (
+                        cur.scene === 'AREA_1D' &&
+                        Math.hypot(RUMAH_JONI_LAYOUT.talkPos.x - px, RUMAH_JONI_LAYOUT.talkPos.y - py) <=
+                          MAX_INTERACTION_STEP_DIST
+                      ) {
+                        facingDirRef.current = 'UP';
+                        const jn = joniRuntimeRef.current;
+                        if (jn.visible && jn.scene !== 'AREA_1D') {
+                          showToast('Joni sedang riset telemetri di Bukit Kalabas (Area 1C) hingga 16.00.');
+                          setPhase('JONI_OPEN');
+                        } else {
+                          openNpcConversation('joni');
+                        }
+                      }
+                    } else if (goal.type === 'RUMAH_PAK_WANDI') {
+                      if (
+                        cur.scene === 'FOREST' &&
+                        Math.hypot(RUMAH_PAK_WANDI_LAYOUT.talkPos.x - px, RUMAH_PAK_WANDI_LAYOUT.talkPos.y - py) <=
+                          MAX_INTERACTION_STEP_DIST
+                      ) {
+                        facingDirRef.current = 'UP';
+                        const pw = pakWandiRuntimeRef.current;
+                        if (pw.visible) {
+                          showToast('Pak Wandi sedang bertani di kebun Area 2A (06.00–17.00). Membuka Kios Panen.');
+                          setPhase('PAK_WANDI_OPEN');
+                        } else {
+                          openNpcConversation('pak_wandi');
+                        }
+                      }
+                    } else if (goal.type === 'RUMAH_BLOK_BARAT') {
+                      if (
+                        cur.scene === 'CLIFF' &&
+                        Math.hypot(RUMAH_BLOK_BARAT_LAYOUT.talkPos.x - px, RUMAH_BLOK_BARAT_LAYOUT.talkPos.y - py) <=
+                          MAX_INTERACTION_STEP_DIST
+                      ) {
+                        facingDirRef.current = 'UP';
+                        const mr = maharaniRuntimeRef.current;
+                        if (!mr.visible) {
+                          openNpcConversation('maharani_cs');
+                        } else {
+                          const info = getMaharaniScheduleInfo(
+                            cur.playerName,
+                            cur.farmName,
+                            cur.dayInSeason,
+                            cur.timeMinutes,
+                            mr.phase,
+                            mr.scene
+                          );
+                          showToast(`Rumah Blok Barat · Maharani CS & Riana GM bertugas: ${info.locationLabel}`);
+                          setPhase('MAHARANI_OPEN');
+                        }
+                      }
+                    } else if (goal.type === 'RUMAH_KOSONG_01') {
+                      if (
+                        cur.scene === 'AREA_1A' &&
+                        Math.hypot(RUMAH_KOSONG_01_LAYOUT.talkPos.x - px, RUMAH_KOSONG_01_LAYOUT.talkPos.y - py) <=
+                          MAX_INTERACTION_STEP_DIST
+                      ) {
+                        facingDirRef.current = 'UP';
+                        showToast('Rumah Kosong 01 · Properti kosong di sisi barat Alun-Alun (belum berpenghuni).');
                       }
                     } else if (goal.type === 'PT3') {
                       if (
@@ -6530,6 +7147,40 @@ export default function App() {
               latestNpcState.worldObjects,
               getNpcColliders(buNurwatiRuntimeRef.current.scene)
             );
+            stepJoniRuntime(
+              joniRuntimeRef.current,
+              latestNpcState.timeMinutes,
+              worldDt,
+              latestNpcState.worldObjects,
+              getNpcColliders(joniRuntimeRef.current.scene),
+              activeNpcTalk === 'joni'
+            );
+            stepPakWandiRuntime(
+              pakWandiRuntimeRef.current,
+              latestNpcState.timeMinutes,
+              worldDt,
+              latestNpcState.worldObjects,
+              getNpcColliders('FOREST'),
+              activeNpcTalk === 'pak_wandi'
+            );
+            stepMaharaniRuntime(
+              maharaniRuntimeRef.current,
+              latestNpcState.dayInSeason,
+              latestNpcState.timeMinutes,
+              worldDt,
+              latestNpcState.worldObjects,
+              getNpcColliders(maharaniRuntimeRef.current.scene),
+              activeNpcTalk === 'maharani_cs'
+            );
+            stepRianaRuntime(
+              rianaRuntimeRef.current,
+              latestNpcState.dayInSeason,
+              latestNpcState.timeMinutes,
+              worldDt,
+              latestNpcState.worldObjects,
+              getNpcColliders(rianaRuntimeRef.current.scene),
+              activeNpcTalk === 'riana_gm'
+            );
             stepWahyuRuntime(
               wahyuRuntimeRef.current,
               latestNpcState.year,
@@ -6881,6 +7532,58 @@ export default function App() {
                 }
               : null;
 
+          const jn = joniRuntimeRef.current;
+          const joniParams =
+            jn.visible && cur.scene === jn.scene
+              ? {
+                  x: jn.x,
+                  y: jn.y,
+                  facingDir: jn.facingDir,
+                  isMoving: jn.isMoving,
+                  walkCycle: jn.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                }
+              : null;
+
+          const pw = pakWandiRuntimeRef.current;
+          const pakWandiParams =
+            pw.visible && cur.scene === pw.scene
+              ? {
+                  x: pw.x,
+                  y: pw.y,
+                  facingDir: pw.facingDir,
+                  isMoving: pw.isMoving,
+                  walkCycle: pw.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                }
+              : null;
+
+          const mr = maharaniRuntimeRef.current;
+          const maharaniParams =
+            mr.visible && cur.scene === mr.scene
+              ? {
+                  x: mr.x,
+                  y: mr.y,
+                  facingDir: mr.facingDir,
+                  isMoving: mr.isMoving,
+                  walkCycle: mr.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                }
+              : null;
+
+          const rr = rianaRuntimeRef.current;
+          const rianaParams =
+            rr.visible && cur.scene === rr.scene
+              ? {
+                  x: rr.x,
+                  y: rr.y,
+                  facingDir: rr.facingDir,
+                  isMoving: rr.isMoving,
+                  walkCycle: rr.walkCycle,
+                  elapsedTime: elapsedRef.current,
+                }
+              : null;
+
           const ps = pakSenoRuntimeRef.current;
           const pakSenoParams =
             cur.scene === 'AREA_3A_WEST'
@@ -6903,6 +7606,7 @@ export default function App() {
           renderGameWorld(ctx, rect.width, rect.height, {
             scene: cur.scene,
             season: cur.season,
+            dayInSeason: cur.dayInSeason,
             weather: cur.weather,
             timeMinutes: cur.timeMinutes,
             playerX: cur.playerX,
@@ -6945,6 +7649,10 @@ export default function App() {
             pakHarto: pakHartoParams,
             buRini: buRiniParams,
             buNurwati: buNurwatiParams,
+            joni: joniParams,
+            pakWandi: pakWandiParams,
+            maharani: maharaniParams,
+            riana: rianaParams,
             pakSeno: pakSenoParams,
             projectiles: projectilesRef.current,
             riverFish: riverFishRef.current,
@@ -7130,7 +7838,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('VIDIA_OPEN');
+          openNpcConversation('vidia');
         } else {
           const p = findPathToTile(
             cur.scene,
@@ -7181,7 +7889,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('NIDYA_OPEN');
+          openNpcConversation('nidya');
         } else {
           const targetX = clickedRobotApi && !clickedNidya ? nidyaLive.guardX : nidyaLive.x;
           const targetY = clickedRobotApi && !clickedNidya ? nidyaLive.guardY : nidyaLive.y;
@@ -7224,7 +7932,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('BU_NURWATI_OPEN');
+          openNpcConversation('bu_nurwati');
         } else {
           const p = findPathToTile(
             cur.scene,
@@ -7239,6 +7947,170 @@ export default function App() {
             pathRef.current = p;
             moveTargetRef.current = { x: buNurwatiLive.x, y: buNurwatiLive.y };
             pendingGoalRef.current = { type: 'BU_NURWATI' };
+          }
+        }
+        return;
+      }
+
+      // 2a2c. Check Joni roaming NPC click in active scene (LAB or AREA_1D)
+      const joniLive = joniRuntimeRef.current;
+      if (
+        joniLive.visible &&
+        cur.scene === joniLive.scene &&
+        hit.wx >= joniLive.x - 0.85 &&
+        hit.wx <= joniLive.x + 0.85 &&
+        hit.wy >= joniLive.y - 2.15 &&
+        hit.wy <= joniLive.y + 0.35
+      ) {
+        const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+        if (Math.hypot(joniLive.x - startPos.x, joniLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = joniLive.x - startPos.x;
+          const dy = joniLive.y - startPos.y;
+          facingDirRef.current =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+          joniLive.facingDir =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+          pathRef.current = [];
+          moveTargetRef.current = null;
+          pendingGoalRef.current = null;
+          openNpcConversation('joni');
+        } else {
+          const p = findPathToTile(
+            cur.scene,
+            startPos.x,
+            startPos.y,
+            Math.floor(joniLive.x),
+            Math.floor(joniLive.y),
+            cur.worldObjects,
+            true
+          );
+          if (p.length > 0) {
+            pathRef.current = p;
+            moveTargetRef.current = { x: joniLive.x, y: joniLive.y };
+            pendingGoalRef.current = { type: 'JONI' };
+          }
+        }
+        return;
+      }
+
+      // 2a2d. Check Pak Wandi roaming NPC click in Area 2A (FOREST)
+      const pakWandiLive = pakWandiRuntimeRef.current;
+      if (
+        pakWandiLive.visible &&
+        cur.scene === pakWandiLive.scene &&
+        hit.wx >= pakWandiLive.x - 0.85 &&
+        hit.wx <= pakWandiLive.x + 0.85 &&
+        hit.wy >= pakWandiLive.y - 2.15 &&
+        hit.wy <= pakWandiLive.y + 0.35
+      ) {
+        const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+        if (Math.hypot(pakWandiLive.x - startPos.x, pakWandiLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = pakWandiLive.x - startPos.x;
+          const dy = pakWandiLive.y - startPos.y;
+          facingDirRef.current =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+          pakWandiLive.facingDir =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+          pathRef.current = [];
+          moveTargetRef.current = null;
+          pendingGoalRef.current = null;
+          openNpcConversation('pak_wandi');
+        } else {
+          const p = findPathToTile(
+            cur.scene,
+            startPos.x,
+            startPos.y,
+            Math.floor(pakWandiLive.x),
+            Math.floor(pakWandiLive.y),
+            cur.worldObjects,
+            true
+          );
+          if (p.length > 0) {
+            pathRef.current = p;
+            moveTargetRef.current = { x: pakWandiLive.x, y: pakWandiLive.y };
+            pendingGoalRef.current = { type: 'PAK_WANDI' };
+          }
+        }
+        return;
+      }
+
+      // 2a2e. Check Maharani CS roaming NPC click in CLIFF / FOREST
+      const maharaniLive = maharaniRuntimeRef.current;
+      if (
+        maharaniLive.visible &&
+        cur.scene === maharaniLive.scene &&
+        hit.wx >= maharaniLive.x - 0.85 &&
+        hit.wx <= maharaniLive.x + 0.85 &&
+        hit.wy >= maharaniLive.y - 2.15 &&
+        hit.wy <= maharaniLive.y + 0.35
+      ) {
+        const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+        if (Math.hypot(maharaniLive.x - startPos.x, maharaniLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = maharaniLive.x - startPos.x;
+          const dy = maharaniLive.y - startPos.y;
+          facingDirRef.current =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+          maharaniLive.facingDir =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+          pathRef.current = [];
+          moveTargetRef.current = null;
+          pendingGoalRef.current = null;
+          openNpcConversation('maharani_cs');
+        } else {
+          const p = findPathToTile(
+            cur.scene,
+            startPos.x,
+            startPos.y,
+            Math.floor(maharaniLive.x),
+            Math.floor(maharaniLive.y),
+            cur.worldObjects,
+            true
+          );
+          if (p.length > 0) {
+            pathRef.current = p;
+            moveTargetRef.current = { x: maharaniLive.x, y: maharaniLive.y };
+            pendingGoalRef.current = { type: 'MAHARANI' };
+          }
+        }
+        return;
+      }
+
+      // 2a2f. Check Riana GM roaming NPC click in CLIFF / FOREST
+      const rianaLive = rianaRuntimeRef.current;
+      if (
+        rianaLive.visible &&
+        cur.scene === rianaLive.scene &&
+        hit.wx >= rianaLive.x - 0.85 &&
+        hit.wx <= rianaLive.x + 0.85 &&
+        hit.wy >= rianaLive.y - 2.15 &&
+        hit.wy <= rianaLive.y + 0.35
+      ) {
+        const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+        if (Math.hypot(rianaLive.x - startPos.x, rianaLive.y - startPos.y) <= MAX_INTERACTION_STEP_DIST) {
+          const dx = rianaLive.x - startPos.x;
+          const dy = rianaLive.y - startPos.y;
+          facingDirRef.current =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+          rianaLive.facingDir =
+            Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? 'LEFT' : 'RIGHT') : dy >= 0 ? 'UP' : 'DOWN';
+          pathRef.current = [];
+          moveTargetRef.current = null;
+          pendingGoalRef.current = null;
+          openNpcConversation('riana_gm');
+        } else {
+          const p = findPathToTile(
+            cur.scene,
+            startPos.x,
+            startPos.y,
+            Math.floor(rianaLive.x),
+            Math.floor(rianaLive.y),
+            cur.worldObjects,
+            true
+          );
+          if (p.length > 0) {
+            pathRef.current = p;
+            moveTargetRef.current = { x: rianaLive.x, y: rianaLive.y };
+            pendingGoalRef.current = { type: 'RIANA' };
           }
         }
         return;
@@ -7262,7 +8134,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('WAHYU_OPEN');
+          openNpcConversation('pak_wahyu');
         } else {
           const p = findPathToTile(
             cur.scene,
@@ -7300,7 +8172,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('BANG_DWI_OPEN');
+          openNpcConversation('bang_dwi');
         } else {
           const p = findPathToTile(
             cur.scene,
@@ -7338,7 +8210,7 @@ export default function App() {
           pathRef.current = [];
           moveTargetRef.current = null;
           pendingGoalRef.current = null;
-          setPhase('TETEH_TINA_OPEN');
+          openNpcConversation('teteh_tina');
         } else {
           const p = findPathToTile(
             cur.scene,
@@ -7382,7 +8254,7 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            setPhase('HARTO_RINI_OPEN');
+            openNpcConversation('harto_rini');
           } else {
             const p = findPathToTile(
               cur.scene,
@@ -7540,7 +8412,7 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            setPhase('SENO_OPEN');
+            openNpcConversation('pak_seno');
           } else {
             const targetTx = Math.floor(talkAnchorX);
             const targetTy = Math.floor(talkAnchorY);
@@ -7588,7 +8460,7 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            setPhase('WAHYU_OPEN');
+            openNpcConversation('pak_wahyu');
           } else {
             const targetTx = Math.floor(TAMBAK_MINA_JAYA_LAYOUT.talkPos.x);
             const targetTy = Math.floor(TAMBAK_MINA_JAYA_LAYOUT.talkPos.y);
@@ -7636,7 +8508,7 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            setPhase('BANG_DWI_OPEN');
+            openNpcConversation('bang_dwi');
           } else {
             const targetTx = Math.floor(POS_JAGA_LAYOUT.talkPos.x);
             const targetTy = Math.floor(POS_JAGA_LAYOUT.talkPos.y);
@@ -7686,7 +8558,7 @@ export default function App() {
             pathRef.current = [];
             moveTargetRef.current = null;
             pendingGoalRef.current = null;
-            setPhase('HARTO_RINI_OPEN');
+            openNpcConversation('harto_rini');
           } else {
             const targetTx = Math.floor(BALAI_DESA_LAYOUT.talkPos.x);
             const targetTy = Math.floor(BALAI_DESA_LAYOUT.talkPos.y);
@@ -7710,6 +8582,290 @@ export default function App() {
                 y: BALAI_DESA_LAYOUT.talkPos.y,
               };
               pendingGoalRef.current = { type: 'HARTO_RINI', target: 'BALAI' };
+            }
+          }
+          return;
+        }
+      }
+
+      // 2g2. Check Rumah Bu Nurwati & Joni click (AREA_1D / Area 1B)
+      if (cur.scene === 'AREA_1D') {
+        const rjBounds = RUMAH_JONI_LAYOUT.buildingClickBounds;
+        const clickedRumahJoni =
+          hit.wx >= rjBounds.x1 &&
+          hit.wx <= rjBounds.x2 &&
+          hit.wy >= rjBounds.y1 &&
+          hit.wy <= rjBounds.y2;
+        if (clickedRumahJoni) {
+          const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+          if (
+            Math.hypot(
+              RUMAH_JONI_LAYOUT.talkPos.x - startPos.x,
+              RUMAH_JONI_LAYOUT.talkPos.y - startPos.y
+            ) <= MAX_INTERACTION_STEP_DIST
+          ) {
+            facingDirRef.current = 'UP';
+            pathRef.current = [];
+            moveTargetRef.current = null;
+            pendingGoalRef.current = null;
+            const jn = joniRuntimeRef.current;
+            if (jn.visible && jn.scene !== 'AREA_1D') {
+              showToast('Joni sedang riset telemetri di Bukit Kalabas (Area 1C) hingga 16.00.');
+              setPhase('JONI_OPEN');
+            } else {
+              openNpcConversation('joni');
+            }
+          } else {
+            const targetTx = Math.floor(RUMAH_JONI_LAYOUT.talkPos.x);
+            const targetTy = Math.floor(RUMAH_JONI_LAYOUT.talkPos.y);
+            const p = findPathToTile(
+              cur.scene,
+              startPos.x,
+              startPos.y,
+              targetTx,
+              targetTy,
+              cur.worldObjects,
+              true
+            );
+            if (p.length > 0) {
+              p[p.length - 1] = {
+                x: RUMAH_JONI_LAYOUT.talkPos.x,
+                y: RUMAH_JONI_LAYOUT.talkPos.y,
+              };
+              pathRef.current = p;
+              moveTargetRef.current = {
+                x: RUMAH_JONI_LAYOUT.talkPos.x,
+                y: RUMAH_JONI_LAYOUT.talkPos.y,
+              };
+              pendingGoalRef.current = { type: 'RUMAH_JONI' };
+            }
+          }
+          return;
+        }
+      }
+
+      // 2g3. Check Rumah Pak Wandi & twin 6x6 Kopi Arabika / Tembakau Lokal plots (FOREST / Area 2A)
+      if (cur.scene === 'FOREST') {
+        const pwBounds = RUMAH_PAK_WANDI_LAYOUT.buildingClickBounds;
+        const clickedRumahPakWandi =
+          hit.wx >= pwBounds.x1 &&
+          hit.wx <= pwBounds.x2 &&
+          hit.wy >= pwBounds.y1 &&
+          hit.wy <= pwBounds.y2;
+        if (clickedRumahPakWandi) {
+          const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+          if (
+            Math.hypot(
+              RUMAH_PAK_WANDI_LAYOUT.talkPos.x - startPos.x,
+              RUMAH_PAK_WANDI_LAYOUT.talkPos.y - startPos.y
+            ) <= MAX_INTERACTION_STEP_DIST
+          ) {
+            facingDirRef.current = 'UP';
+            pathRef.current = [];
+            moveTargetRef.current = null;
+            pendingGoalRef.current = null;
+            const pw = pakWandiRuntimeRef.current;
+            if (pw.visible) {
+              showToast('Pak Wandi sedang bertani di kebun Area 2A (06.00–17.00). Membuka Kios Panen.');
+              setPhase('PAK_WANDI_OPEN');
+            } else {
+              openNpcConversation('pak_wandi');
+            }
+          } else {
+            const targetTx = Math.floor(RUMAH_PAK_WANDI_LAYOUT.talkPos.x);
+            const targetTy = Math.floor(RUMAH_PAK_WANDI_LAYOUT.talkPos.y);
+            const p = findPathToTile(
+              cur.scene,
+              startPos.x,
+              startPos.y,
+              targetTx,
+              targetTy,
+              cur.worldObjects,
+              true
+            );
+            if (p.length > 0) {
+              p[p.length - 1] = {
+                x: RUMAH_PAK_WANDI_LAYOUT.talkPos.x,
+                y: RUMAH_PAK_WANDI_LAYOUT.talkPos.y,
+              };
+              pathRef.current = p;
+              moveTargetRef.current = {
+                x: RUMAH_PAK_WANDI_LAYOUT.talkPos.x,
+                y: RUMAH_PAK_WANDI_LAYOUT.talkPos.y,
+              };
+              pendingGoalRef.current = { type: 'RUMAH_PAK_WANDI' };
+            }
+          }
+          return;
+        }
+
+        const lpBounds = RUMAH_PAK_WANDI_LAYOUT.leftPlotClickBounds;
+        if (
+          hit.wx >= lpBounds.x1 &&
+          hit.wx <= lpBounds.x2 &&
+          hit.wy >= lpBounds.y1 &&
+          hit.wy <= lpBounds.y2
+        ) {
+          const cycle = getPakWandiEstateCycleInfo(cur.season, cur.dayInSeason);
+          showToast(
+            cycle.leftField.mode === 'TEMBAKAU'
+              ? `Lahan 6×6 Tembakau Lokal Pak Wandi: ${cycle.leftField.statusLabel}`
+              : `Lahan 6×6 Rotasi Musiman Pak Wandi: ${cycle.leftField.statusLabel}`
+          );
+          return;
+        }
+
+        const rpBounds = RUMAH_PAK_WANDI_LAYOUT.rightPlotClickBounds;
+        if (
+          hit.wx >= rpBounds.x1 &&
+          hit.wx <= rpBounds.x2 &&
+          hit.wy >= rpBounds.y1 &&
+          hit.wy <= rpBounds.y2
+        ) {
+          const cycle = getPakWandiEstateCycleInfo(cur.season, cur.dayInSeason);
+          showToast(`Lahan 6×6 Kopi Arabika Pak Wandi: ${cycle.coffee.statusLabel}`);
+          return;
+        }
+      }
+
+      // 2g2. Check Pak Wahyu's 12x5 wet-season plot & signboard click (AREA 0 / FARM bottom-right)
+      if (cur.scene === 'FARM') {
+        const wPlot = PAK_WAHYU_AREA0_PLOT_LAYOUT.plotClickBounds;
+        const wSign = PAK_WAHYU_AREA0_PLOT_LAYOUT.signClickBounds;
+        const clickedPlot =
+          hit.wx >= wPlot.x1 &&
+          hit.wx <= wPlot.x2 &&
+          hit.wy >= wPlot.y1 &&
+          hit.wy <= wPlot.y2;
+        const clickedSign =
+          hit.wx >= wSign.x1 &&
+          hit.wx <= wSign.x2 &&
+          hit.wy >= wSign.y1 &&
+          hit.wy <= wSign.y2;
+        if (clickedPlot || clickedSign) {
+          showToast(getPakWahyuArea0PlotStatusText(cur.season, cur.dayInSeason));
+          return;
+        }
+      }
+
+      // 2g4. Check Rumah Blok Barat & signboard click (CLIFF / Area 2B before KBT1)
+      if (cur.scene === 'CLIFF') {
+        const rmBounds = RUMAH_BLOK_BARAT_LAYOUT.buildingClickBounds;
+        const rmSign = RUMAH_BLOK_BARAT_LAYOUT.signClickBounds;
+        const clickedRumahBlokBarat =
+          (hit.wx >= rmBounds.x1 &&
+            hit.wx <= rmBounds.x2 &&
+            hit.wy >= rmBounds.y1 &&
+            hit.wy <= rmBounds.y2) ||
+          (hit.wx >= rmSign.x1 &&
+            hit.wx <= rmSign.x2 &&
+            hit.wy >= rmSign.y1 &&
+            hit.wy <= rmSign.y2);
+        if (clickedRumahBlokBarat) {
+          const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+          if (
+            Math.hypot(
+              RUMAH_BLOK_BARAT_LAYOUT.talkPos.x - startPos.x,
+              RUMAH_BLOK_BARAT_LAYOUT.talkPos.y - startPos.y
+            ) <= MAX_INTERACTION_STEP_DIST
+          ) {
+            facingDirRef.current = 'UP';
+            pathRef.current = [];
+            moveTargetRef.current = null;
+            pendingGoalRef.current = null;
+            const mr = maharaniRuntimeRef.current;
+            if (!mr.visible) {
+              openNpcConversation('maharani_cs');
+            } else {
+              const info = getMaharaniScheduleInfo(
+                cur.playerName,
+                cur.farmName,
+                cur.dayInSeason,
+                cur.timeMinutes,
+                mr.phase,
+                mr.scene
+              );
+              showToast(`Rumah Blok Barat · Maharani CS & Riana GM bertugas: ${info.locationLabel}`);
+              setPhase('MAHARANI_OPEN');
+            }
+          } else {
+            const targetTx = Math.floor(RUMAH_BLOK_BARAT_LAYOUT.talkPos.x);
+            const targetTy = Math.floor(RUMAH_BLOK_BARAT_LAYOUT.talkPos.y);
+            const p = findPathToTile(
+              cur.scene,
+              startPos.x,
+              startPos.y,
+              targetTx,
+              targetTy,
+              cur.worldObjects,
+              true
+            );
+            if (p.length > 0) {
+              p[p.length - 1] = {
+                x: RUMAH_BLOK_BARAT_LAYOUT.talkPos.x,
+                y: RUMAH_BLOK_BARAT_LAYOUT.talkPos.y,
+              };
+              pathRef.current = p;
+              moveTargetRef.current = {
+                x: RUMAH_BLOK_BARAT_LAYOUT.talkPos.x,
+                y: RUMAH_BLOK_BARAT_LAYOUT.talkPos.y,
+              };
+              pendingGoalRef.current = { type: 'RUMAH_BLOK_BARAT' };
+            }
+          }
+          return;
+        }
+      }
+
+      // 2g5. Check Rumah Kosong 01 & signboard click (AREA_1A west Alun-Alun)
+      if (cur.scene === 'AREA_1A') {
+        const rkBounds = RUMAH_KOSONG_01_LAYOUT.buildingClickBounds;
+        const rkSign = RUMAH_KOSONG_01_LAYOUT.signClickBounds;
+        const clickedRumahKosong01 =
+          (hit.wx >= rkBounds.x1 &&
+            hit.wx <= rkBounds.x2 &&
+            hit.wy >= rkBounds.y1 &&
+            hit.wy <= rkBounds.y2) ||
+          (hit.wx >= rkSign.x1 &&
+            hit.wx <= rkSign.x2 &&
+            hit.wy >= rkSign.y1 &&
+            hit.wy <= rkSign.y2);
+        if (clickedRumahKosong01) {
+          const startPos = isBathingRef.current ? exitBathing(true) : { x: cur.playerX, y: cur.playerY };
+          if (
+            Math.hypot(
+              RUMAH_KOSONG_01_LAYOUT.talkPos.x - startPos.x,
+              RUMAH_KOSONG_01_LAYOUT.talkPos.y - startPos.y
+            ) <= MAX_INTERACTION_STEP_DIST
+          ) {
+            facingDirRef.current = 'UP';
+            pathRef.current = [];
+            moveTargetRef.current = null;
+            pendingGoalRef.current = null;
+            showToast('Rumah Kosong 01 · Properti kosong di sisi barat Alun-Alun (belum berpenghuni).');
+          } else {
+            const targetTx = Math.floor(RUMAH_KOSONG_01_LAYOUT.talkPos.x);
+            const targetTy = Math.floor(RUMAH_KOSONG_01_LAYOUT.talkPos.y);
+            const p = findPathToTile(
+              cur.scene,
+              startPos.x,
+              startPos.y,
+              targetTx,
+              targetTy,
+              cur.worldObjects,
+              true
+            );
+            if (p.length > 0) {
+              p[p.length - 1] = {
+                x: RUMAH_KOSONG_01_LAYOUT.talkPos.x,
+                y: RUMAH_KOSONG_01_LAYOUT.talkPos.y,
+              };
+              pathRef.current = p;
+              moveTargetRef.current = {
+                x: RUMAH_KOSONG_01_LAYOUT.talkPos.x,
+                y: RUMAH_KOSONG_01_LAYOUT.talkPos.y,
+              };
+              pendingGoalRef.current = { type: 'RUMAH_KOSONG_01' };
             }
           }
           return;
@@ -8098,6 +9254,28 @@ export default function App() {
         saved.timeMinutes,
         saved.worldObjects
       );
+      syncJoniRuntimeToTime(
+        joniRuntimeRef.current,
+        saved.timeMinutes,
+        saved.worldObjects
+      );
+      syncPakWandiRuntimeToTime(
+        pakWandiRuntimeRef.current,
+        saved.timeMinutes,
+        saved.worldObjects
+      );
+      syncMaharaniRuntimeToTime(
+        maharaniRuntimeRef.current,
+        saved.dayInSeason,
+        saved.timeMinutes,
+        saved.worldObjects
+      );
+      syncRianaRuntimeToTime(
+        rianaRuntimeRef.current,
+        saved.dayInSeason,
+        saved.timeMinutes,
+        saved.worldObjects
+      );
       robotWateredTodayRef.current = 0;
       robotHarvestedTodayRef.current = 0;
       robotInCombatRef.current = false;
@@ -8143,6 +9321,10 @@ export default function App() {
       vidiaRuntimeRef.current = createInitialVidiaRuntime();
       nidyaRuntimeRef.current = createInitialNidyaRuntime();
       buNurwatiRuntimeRef.current = createInitialBuNurwatiRuntime();
+      joniRuntimeRef.current = createInitialJoniRuntime();
+      pakWandiRuntimeRef.current = createInitialPakWandiRuntime();
+      maharaniRuntimeRef.current = createInitialMaharaniRuntime();
+      rianaRuntimeRef.current = createInitialRianaRuntime();
       wahyuRuntimeRef.current = createInitialWahyuRuntime();
       bangDwiRuntimeRef.current = createInitialBangDwiRuntime();
       tetehTinaRuntimeRef.current = createInitialTetehTinaRuntime();
@@ -8370,6 +9552,60 @@ export default function App() {
     [addItemToBag, persistSave, showToast, spendGold]
   );
 
+  const handleBuyPakWandiHarvest = useCallback(
+    (itemId: string, qty: number, unitPrice: number) => {
+      const def = ITEMS[itemId];
+      if (!def || qty <= 0) return;
+      const prev = gameRef.current;
+      const cycle = getPakWandiEstateCycleInfo(prev.season, prev.dayInSeason);
+      const stockMax =
+        itemId === 'panen_kopi_arabika'
+          ? cycle.coffee.isHarvestDay
+            ? cycle.coffee.stockAvailable
+            : 0
+          : (() => {
+              const found = cycle.leftField.stockItems.find((s) => s.itemId === itemId);
+              return found && found.readyNow ? found.stockMax : 0;
+            })();
+      const purchaseKey = `Y${prev.year}_${prev.season}_D${prev.dayInSeason}:${itemId}`;
+      const alreadyBought = prev.pakWandiShopPurchases?.[purchaseKey] ?? 0;
+      if (alreadyBought + qty > stockMax) {
+        soundEngine.playError();
+        showToast('Stok hasil panen Pak Wandi untuk hari ini sudah habis atau belum panen.');
+        return;
+      }
+      const totalCost = unitPrice * qty;
+      if (prev.gold < totalCost) {
+        soundEngine.playError();
+        showToast('Emas Game tidak cukup!');
+        return;
+      }
+      const { nextInventory, added } = addItemToBag(prev.inventory, prev.bagLevel, itemId, qty);
+      if (added === 0) {
+        soundEngine.playError();
+        showToast('Tas penuh!');
+        return;
+      }
+      const nextPurchases = {
+        ...(prev.pakWandiShopPurchases ?? {}),
+        [purchaseKey]: alreadyBought + qty,
+      };
+      const next: SaveData = {
+        ...prev,
+        ...spendGold(prev, totalCost),
+        inventory: nextInventory,
+        pakWandiShopPurchases: nextPurchases,
+      };
+      gameRef.current = next;
+      setGame(next);
+      soundEngine.playCoin();
+      showToast(`Membeli ${qty}× ${def.name} dari Kebun Pak Wandi (${totalCost.toLocaleString('id-ID')} EG)`);
+      persistSave(next);
+      awardNpcRelationXp('pak_wandi', RELATION_DAILY_TRADE_XP, 'TRADE');
+    },
+    [addItemToBag, awardNpcRelationXp, persistSave, showToast, spendGold]
+  );
+
   const handleConsumeEffects = useCallback(
     (prev: SaveData, itemId: string): SaveData => {
       const def = ITEMS[itemId];
@@ -8505,8 +9741,9 @@ export default function App() {
         showToast(`Dijual ke Vidia ${sellQty}× ${def.name} (+${revenue.toLocaleString('id-ID')} EG tanpa pajak)`);
       }
       persistSave(next);
+      awardNpcRelationXp('vidia', RELATION_DAILY_TRADE_XP, 'TRADE');
     },
-    [addMoneyAndXp, persistSave, removeItemFromBag, showToast]
+    [addMoneyAndXp, awardNpcRelationXp, persistSave, removeItemFromBag, showToast]
   );
 
   const handleSellAllToVidia = useCallback(() => {
@@ -8543,7 +9780,8 @@ export default function App() {
       showToast(`Vidia membeli ${soldCount} hasil panen (+${revenue.toLocaleString('id-ID')} EG penuh${xpSuffix})!`);
     }
     persistSave(next);
-  }, [addMoneyAndXp, persistSave, removeItemFromBag, showToast]);
+    awardNpcRelationXp('vidia', RELATION_DAILY_TRADE_XP, 'TRADE');
+  }, [addMoneyAndXp, awardNpcRelationXp, persistSave, removeItemFromBag, showToast]);
 
   const handleDeliverOrder = useCallback(() => {
     const prev = gameRef.current;
@@ -9882,6 +11120,7 @@ export default function App() {
           expandedFarmBuilt={game.robot.expandedFarmBuilt}
           soldAssets={game.soldAssets}
           initialSelectedId={encyclopediaInitialId}
+          npcRelationships={game.npcRelationships}
           onBackToPause={() => setPhase('PAUSED')}
           onResumeGame={() => setPhase('PLAYING')}
         />
@@ -10006,6 +11245,41 @@ export default function App() {
         />
       )}
 
+      {phase === 'NPC_TALK' && activeNpcTalk && (() => {
+        const liveCtx = getLiveNpcTalkContext(activeNpcTalk);
+        const primaryKey = getPrimaryRelationKeyForTalkId(activeNpcTalk);
+        const dayKey = formatRelationDayKey(game.year, game.season, game.dayInSeason);
+        const relationXp = game.npcRelationXp?.[primaryKey] ?? 0;
+        const dailyChatClaimed = game.npcLastChatDay?.[primaryKey] === dayKey;
+        const dailyTopicClaimed = game.npcLastTopicDay?.[primaryKey] === dayKey;
+        const targetServicePhase = NPC_DIALOGUE_PROFILES[activeNpcTalk].servicePhase;
+        return (
+          <NpcConversationScene
+            talkId={activeNpcTalk}
+            playerName={game.playerName}
+            farmName={game.farmName}
+            locationLabel={liveCtx.locationLabel}
+            liveGreeting={liveCtx.liveGreeting}
+            relationXp={relationXp}
+            dailyChatClaimed={dailyChatClaimed}
+            dailyTopicClaimed={dailyTopicClaimed}
+            onSelectTopic={(topic: ConversationTopicKey) => {
+              if (topic === 'DAILY_STORY' || topic === 'PRIVATE_TALK') {
+                awardNpcRelationXp(activeNpcTalk, RELATION_DAILY_TOPIC_XP, 'TOPIC');
+              }
+            }}
+            onOpenService={() => {
+              setActiveNpcTalk(null);
+              setPhase(targetServicePhase);
+            }}
+            onClose={() => {
+              setActiveNpcTalk(null);
+              setPhase('PLAYING');
+            }}
+          />
+        );
+      })()}
+
       {phase === 'VIDIA_OPEN' && (
         (() => {
           const vidiaInfo = getVidiaPhaseInfo(
@@ -10023,6 +11297,7 @@ export default function App() {
               inventory={game.inventory}
               locationLabel={vidiaInfo.locationLabel}
               greeting={vidiaInfo.greeting}
+              relationshipLevel={game.npcRelationships?.['vidia'] ?? 1}
               onSellItem={handleSellToVidia}
               onSellAllSafe={handleSellAllToVidia}
               onClose={() => setPhase('PLAYING')}
@@ -10045,6 +11320,7 @@ export default function App() {
               playerName={game.playerName}
               locationLabel={nidyaInfo.locationLabel}
               greeting={nidyaInfo.greeting}
+              relationshipLevel={game.npcRelationships?.['nidya'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );
@@ -10066,8 +11342,119 @@ export default function App() {
               locationLabel={info.locationLabel}
               statusHeadline={info.statusHeadline}
               greeting={info.greeting}
+              relationshipLevel={game.npcRelationships?.['bu_nurwati'] ?? 1}
               onOpenEncyclopedia={() => {
                 setEncyclopediaInitialId('bu_nurwati');
+                setPhase('ENCYCLOPEDIA_OPEN');
+              }}
+              onClose={() => setPhase('PLAYING')}
+            />
+          );
+        })()
+      )}
+
+      {phase === 'JONI_OPEN' && (
+        <JoniModal
+          playerName={game.playerName}
+          farmName={game.farmName}
+          locationLabel="Area 1B · Sisi Timur Jalan Pra-Tikungan"
+          relationshipLevel={game.npcRelationships?.['joni'] ?? 1}
+          buNurwatiRelationshipLevel={game.npcRelationships?.['bu_nurwati'] ?? 1}
+          onOpenEncyclopedia={() => {
+            setEncyclopediaInitialId('joni');
+            setPhase('ENCYCLOPEDIA_OPEN');
+          }}
+          onClose={() => setPhase('PLAYING')}
+        />
+      )}
+
+      {phase === 'PAK_WANDI_OPEN' && (
+        (() => {
+          const pwInfo = getPakWandiDialogueInfo(
+            game.playerName,
+            game.farmName,
+            game.timeMinutes,
+            game.season,
+            game.dayInSeason
+          );
+          return (
+            <PakWandiModal
+              playerName={game.playerName}
+              farmName={game.farmName}
+              locationLabel={pwInfo.locationLabel}
+              relationshipLevel={game.npcRelationships?.['pak_wandi'] ?? 1}
+              year={game.year}
+              season={game.season}
+              dayInSeason={game.dayInSeason}
+              gold={game.gold}
+              dailyPurchases={game.pakWandiShopPurchases ?? {}}
+              onBuyHarvest={handleBuyPakWandiHarvest}
+              onOpenEncyclopedia={(targetId = 'pak_wandi') => {
+                setEncyclopediaInitialId(targetId);
+                setPhase('ENCYCLOPEDIA_OPEN');
+              }}
+              onClose={() => setPhase('PLAYING')}
+            />
+          );
+        })()
+      )}
+
+      {phase === 'MAHARANI_OPEN' && (
+        (() => {
+          const mr = maharaniRuntimeRef.current;
+          const mrInfo = getMaharaniScheduleInfo(
+            game.playerName,
+            game.farmName,
+            game.dayInSeason,
+            game.timeMinutes,
+            mr.phase,
+            mr.scene
+          );
+          return (
+            <MaharaniModal
+              playerName={game.playerName}
+              farmName={game.farmName}
+              locationLabel={mrInfo.locationLabel}
+              statusHeadline={mrInfo.statusHeadline}
+              researchNote={mrInfo.researchNote}
+              scheduleSummary={mrInfo.scheduleSummary}
+              greeting={mrInfo.greeting}
+              excursionToday={isMaharaniForestExcursionDay(game.dayInSeason)}
+              relationshipLevel={game.npcRelationships?.['maharani_cs'] ?? 1}
+              onOpenEncyclopedia={() => {
+                setEncyclopediaInitialId('maharani_cs');
+                setPhase('ENCYCLOPEDIA_OPEN');
+              }}
+              onClose={() => setPhase('PLAYING')}
+            />
+          );
+        })()
+      )}
+
+      {phase === 'RIANA_OPEN' && (
+        (() => {
+          const rr = rianaRuntimeRef.current;
+          const rrInfo = getRianaScheduleInfo(
+            game.playerName,
+            game.farmName,
+            game.dayInSeason,
+            game.timeMinutes,
+            rr.phase,
+            rr.scene
+          );
+          return (
+            <RianaModal
+              playerName={game.playerName}
+              farmName={game.farmName}
+              locationLabel={rrInfo.locationLabel}
+              statusHeadline={rrInfo.statusHeadline}
+              securityNote={rrInfo.securityNote}
+              scheduleSummary={rrInfo.scheduleSummary}
+              greeting={rrInfo.greeting}
+              excursionToday={isMaharaniForestExcursionDay(game.dayInSeason)}
+              relationshipLevel={game.npcRelationships?.['riana_gm'] ?? 1}
+              onOpenEncyclopedia={() => {
+                setEncyclopediaInitialId('riana_gm');
                 setPhase('ENCYCLOPEDIA_OPEN');
               }}
               onClose={() => setPhase('PLAYING')}
@@ -10089,6 +11476,7 @@ export default function App() {
               farmName={game.farmName}
               locationLabel={senoInfo.locationLabel}
               greeting={senoInfo.greeting}
+              relationshipLevel={game.npcRelationships?.['pak_seno'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );
@@ -10113,6 +11501,7 @@ export default function App() {
               locationLabel={wahyuInfo.locationLabel}
               scheduleSummary={wahyuInfo.scheduleSummary}
               greeting={wahyuInfo.greeting}
+              relationshipLevel={game.npcRelationships?.['pak_wahyu'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );
@@ -10136,6 +11525,7 @@ export default function App() {
               securityReport={bangDwiInfo.securityReport}
               greeting={bangDwiInfo.greeting}
               activeOnPatrol={bangDwiInfo.activeOnPatrol}
+              relationshipLevel={game.npcRelationships?.['bang_dwi'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );
@@ -10160,6 +11550,7 @@ export default function App() {
               scheduleSummary={tetehInfo.scheduleSummary}
               greeting={tetehInfo.greeting}
               activeOnSurvey={tetehInfo.activeOnSurvey}
+              relationshipLevel={game.npcRelationships?.['teteh_tina'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );
@@ -10184,6 +11575,7 @@ export default function App() {
               scheduleSummary={hartoRiniInfo.scheduleSummary}
               greeting={hartoRiniInfo.greeting}
               activeOnPatrol={hartoRiniInfo.activeOnPatrol}
+              relationshipLevel={game.npcRelationships?.['pak_harto'] ?? 1}
               onClose={() => setPhase('PLAYING')}
             />
           );

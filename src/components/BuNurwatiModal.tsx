@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { BookOpen, Building2, CalendarClock, MapPin, UserCheck, X } from 'lucide-react';
 import { BU_NURWATI_SPRITE_URL } from '../engine/buNurwatiRenderer';
 import { NIDYA_SPRITE_URL } from '../engine/nidyaRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface BuNurwatiModalProps {
   playerName?: string;
   locationLabel: string;
   statusHeadline: string;
   greeting: string;
+  relationshipLevel?: number;
   onOpenEncyclopedia: () => void;
   onClose: () => void;
 }
@@ -17,6 +19,7 @@ export const BuNurwatiModal: React.FC<BuNurwatiModalProps> = ({
   locationLabel,
   statusHeadline,
   greeting,
+  relationshipLevel = 1,
   onOpenEncyclopedia,
   onClose,
 }) => {
@@ -48,9 +51,12 @@ export const BuNurwatiModal: React.FC<BuNurwatiModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Bu Nurwati · Admin Umum PT TMD
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Bu Nurwati · Admin Umum PT TMD
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

@@ -13,7 +13,7 @@ export type SaveSlotId = 1 | 2 | 3;
 export const SAVE_SLOT_IDS: readonly SaveSlotId[] = [1, 2, 3] as const;
 export const LEGACY_SAVE_KEY = 'nusa_tani_save_v1';
 const ACTIVE_SLOT_KEY = 'nusa_tani_active_slot_v1';
-export const TREE_LAYOUT_VERSION = 28;
+export const TREE_LAYOUT_VERSION = 30;
 
 export interface SaveSlotSummary {
   slotId: SaveSlotId;

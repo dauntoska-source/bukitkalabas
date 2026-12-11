@@ -4,6 +4,7 @@ import { getOnlineSellPrice, isVidiaBuyableItem, ITEMS } from '../data/cropsAndI
 import { VIDIA_SPRITE_URL } from '../engine/vidiaRenderer';
 import { InventorySlot } from '../types/game';
 import { ItemIcon } from './ItemIcon';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface VidiaModalProps {
   playerName: string;
@@ -12,6 +13,7 @@ interface VidiaModalProps {
   inventory: InventorySlot[];
   locationLabel: string;
   greeting: string;
+  relationshipLevel?: number;
   onSellItem: (itemId: string, qty: number) => void;
   onSellAllSafe: () => void;
   onClose: () => void;
@@ -24,6 +26,7 @@ export const VidiaModal: React.FC<VidiaModalProps> = ({
   inventory,
   locationLabel,
   greeting,
+  relationshipLevel = 1,
   onSellItem,
   onSellAllSafe,
   onClose,
@@ -57,9 +60,12 @@ export const VidiaModal: React.FC<VidiaModalProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight">
-                Vidia · Pembeli Hasil Desa
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight">
+                  Vidia · Pembeli Hasil Desa
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-pink-400 shrink-0" />
                 <span className="truncate">{locationLabel} · Harga Penuh 100% Bebas Pajak</span>

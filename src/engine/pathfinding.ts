@@ -1,7 +1,7 @@
 import { isKbtSolidTile } from '../data/kbtStations';
 import { isVendingSolidTile } from '../data/vendingItems';
 import { SceneId, WorldObject } from '../types/game';
-import { isTileSolid, SCENE_MAPS } from './maps';
+import { isMaharaniGardenShadeTreeTile, isTileSolid, SCENE_MAPS } from './maps';
 
 export interface Waypoint {
   x: number;
@@ -20,6 +20,7 @@ export function isTileWalkableForPlayer(
   if (!tile || isTileSolid(tile)) return false;
   if (isKbtSolidTile(scene, tx, ty)) return false;
   if (isVendingSolidTile(scene, tx, ty)) return false;
+  if (isMaharaniGardenShadeTreeTile(scene, tx, ty)) return false;
 
   const blocked = worldObjects.some(
     (o) =>

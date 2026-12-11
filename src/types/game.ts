@@ -23,15 +23,34 @@ export type GamePhase =
   | 'VIDIA_OPEN'
   | 'NIDYA_OPEN'
   | 'BU_NURWATI_OPEN'
+  | 'JONI_OPEN'
+  | 'PAK_WANDI_OPEN'
   | 'SENO_OPEN'
   | 'WAHYU_OPEN'
   | 'BANG_DWI_OPEN'
   | 'TETEH_TINA_OPEN'
   | 'HARTO_RINI_OPEN'
+  | 'MAHARANI_OPEN'
+  | 'RIANA_OPEN'
+  | 'NPC_TALK'
   | 'PT3_OPEN'
   | 'ARCADE_OPEN'
   | 'ENCYCLOPEDIA_OPEN'
   | 'MORNING_TRANSITION';
+
+export type NpcTalkId =
+  | 'vidia'
+  | 'nidya'
+  | 'bu_nurwati'
+  | 'joni'
+  | 'pak_wandi'
+  | 'pak_seno'
+  | 'pak_wahyu'
+  | 'bang_dwi'
+  | 'teteh_tina'
+  | 'harto_rini'
+  | 'maharani_cs'
+  | 'riana_gm';
 
 type ItemCategory = 'TOOL' | 'WEAPON' | 'SEED' | 'CROP' | 'FORAGE' | 'FISH' | 'CONSUMABLE' | 'RESOURCE';
 
@@ -207,6 +226,12 @@ export interface SaveData {
   cabinetSlots?: (InventorySlot | null)[]; // 5x3 slots * 5 pages = 75 non-food storage slots
   pt3Foundation?: Pt3FoundationState;
   soldAssets?: SoldAssetsState;
+  npcRelationships?: Record<string, number>;
+  npcRelationXp?: Record<string, number>;
+  npcLastChatDay?: Record<string, string>;
+  npcLastTopicDay?: Record<string, string>;
+  npcLastTradeDay?: Record<string, string>;
+  pakWandiShopPurchases?: Record<string, number>;
   dailyIncome: number;
   dailyExpenses: number;
 }

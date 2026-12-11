@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Clock, Coffee, HeartHandshake, MapPin, Store, UserCheck, X } from 'lucide-react';
 import { TETEH_TINA_SPRITE_URL } from '../engine/tetehTinaRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface TetehTinaModalProps {
   playerName?: string;
@@ -11,6 +12,7 @@ interface TetehTinaModalProps {
   scheduleSummary: string;
   greeting: string;
   activeOnSurvey: boolean;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -41,6 +43,7 @@ export const TetehTinaModal: React.FC<TetehTinaModalProps> = ({
   scheduleSummary,
   greeting,
   activeOnSurvey,
+  relationshipLevel = 1,
   onClose,
 }) => {
   const [portraitFailed, setPortraitFailed] = useState(false);
@@ -71,9 +74,12 @@ export const TetehTinaModal: React.FC<TetehTinaModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Teteh Tina · Pemilik Kafe Bawah Alun-Alun
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Teteh Tina · Pemilik Kafe Bawah Alun-Alun
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

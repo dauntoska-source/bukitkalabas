@@ -97,6 +97,29 @@ export const EXPANDED_FARM_BED_BOUNDS = {
   ty2: 32,
 } as const;
 
+export const PAK_WAHYU_AREA0_PLOT_LAYOUT = {
+  scene: 'FARM' as const,
+  // Lahan 12x5 petak milik Pak Wahyu di Area 0 sisi bawah, sebelah kanan sungai selatan (60 petak)
+  tx1: 25,
+  ty1: 33,
+  tx2: 36,
+  ty2: 37,
+  bridge: { tx1: 19, ty1: 35, tx2: 21, ty2: 36 },
+  signTile: { tx: 23, ty: 34 },
+  plotClickBounds: { x1: 25, y1: 33, x2: 37, y2: 38 },
+  signClickBounds: { x1: 23, y1: 34, x2: 24, y2: 35 },
+} as const;
+
+export function stripObjectsInPakWahyuArea0Plot(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'FARM') return true;
+    // Keep Pak Wahyu's 12x5 plot, western path/signboard, and bridge approach completely clear
+    const inPlotOrPerimeter = o.tx >= 22 && o.tx <= 37 && o.ty >= 32 && o.ty <= 38;
+    const inBridgeApproach = o.tx >= 16 && o.tx <= 22 && o.ty >= 35 && o.ty <= 36;
+    return !inPlotOrPerimeter && !inBridgeApproach;
+  });
+}
+
 let farmExpandedBaselineTiles: TileKind[][] = [];
 
 function buildFarmMap(): SceneMap {
@@ -163,9 +186,32 @@ function buildFarmMap(): SceneMap {
   fillRect(g, 19, 32, 21, 41, 'WATER');
   fillRect(g, 17, 13, 19, 14, 'WOOD_BRIDGE');
 
+  // Southern river crossing & dirt access path to Pak Wahyu's 12x5 wet-season plot (tx: 25..36, ty: 33..37)
+  fillRect(g, 16, 35, 18, 36, 'DIRT_PATH');
+  fillRect(
+    g,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.bridge.tx1,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.bridge.ty1,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.bridge.tx2,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.bridge.ty2,
+    'WOOD_BRIDGE'
+  );
+  fillRect(g, 22, 35, 24, 36, 'DIRT_PATH');
+  fillRect(g, 24, 33, 24, 37, 'DIRT_PATH');
+  // Keep Pak Wahyu's 12x5 plot ground as grassy terrace (non-FARM_ZONE so player cannot hoe/overwrite it)
+  fillRect(
+    g,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.tx1,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.ty1,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.tx2,
+    PAK_WAHYU_AREA0_PLOT_LAYOUT.ty2,
+    'GRASS'
+  );
+
   g[2][13] = 'SIGN';
   g[19][39] = 'SIGN';
   g[38][13] = 'SIGN';
+  g[PAK_WAHYU_AREA0_PLOT_LAYOUT.signTile.ty][PAK_WAHYU_AREA0_PLOT_LAYOUT.signTile.tx] = 'SIGN';
 
   farmExpandedBaselineTiles = [];
   for (let ty = EXPANDED_FARM_BED_BOUNDS.ty1; ty <= EXPANDED_FARM_BED_BOUNDS.ty2; ty++) {
@@ -247,6 +293,10 @@ function buildAlunAlunDistrictTiles(): TileKind[][] {
   fillEllipse(g, 77.5, 5.2, 3.2, 3.0, 'DARK_GRASS', ['GRASS']);
   fillEllipse(g, 77.5, 33.5, 3.5, 3.8, 'DARK_GRASS', ['GRASS']);
 
+  // Rumah Kosong 01 west of Alun-Alun north of west asphalt road (tx: 6..12, ty: 7..10)
+  fillRect(g, 6, 7, 12, 8, 'HOUSE_ROOF');
+  fillRect(g, 6, 9, 12, 10, 'HOUSE_WALL');
+
   // Balai Desa north of Alun-Alun (tx: 25..30, ty: 5..8)
   fillRect(g, 25, 5, 30, 6, 'HOUSE_ROOF');
   fillRect(g, 25, 7, 30, 8, 'HOUSE_WALL');
@@ -259,9 +309,9 @@ function buildAlunAlunDistrictTiles(): TileKind[][] {
   fillRect(g, 37, 18, 44, 19, 'HOUSE_ROOF');
   fillRect(g, 37, 20, 44, 21, 'HOUSE_WALL');
 
-  // PT3 (Paguyuban Tani Ternak & Tambak) southwest of Alun-Alun (tx: 13..20, ty: 26..29)
-  fillRect(g, 13, 26, 20, 27, 'HOUSE_ROOF');
-  fillRect(g, 13, 28, 20, 29, 'HOUSE_WALL');
+  // PT3 (Paguyuban Tani Ternak & Tambak) southwest of Alun-Alun (tx: 4..11, ty: 26..29)
+  fillRect(g, 4, 26, 11, 27, 'HOUSE_ROOF');
+  fillRect(g, 4, 28, 11, 29, 'HOUSE_WALL');
 
   // Square Alun-Alun: 12 x 12 tiles at tx: 22..33, ty: 12..23
   fillRect(g, 22, 12, 33, 13, 'PAVED_ROCK');
@@ -293,8 +343,8 @@ function buildAlunAlunDistrictTiles(): TileKind[][] {
   fillRect(g, 14, 22, 21, 23, 'ASPHALT_ROAD');
   fillRect(g, 14, 24, 15, 41, 'ASPHALT_ROAD');
 
-  // Stone apron & footpath from downward road (tx: 14..15) east to PT3 front door (tx: 16..20, ty: 30)
-  fillRect(g, 16, 30, 20, 30, 'PAVED_ROCK');
+  // Stone apron & footpath from downward road (tx: 14..15) west to PT3 front door (tx: 8..14, ty: 30)
+  fillRect(g, 8, 30, 14, 30, 'PAVED_ROCK');
 
   // 2) North connection (to Area 1B at tx: 32..33)
   fillRect(g, 32, 0, 33, 11, 'ASPHALT_ROAD');
@@ -338,7 +388,11 @@ function buildAlunAlunDistrictTiles(): TileKind[][] {
   if (g[38][16] === 'GRASS' || g[38][16] === 'DARK_GRASS') g[38][16] = 'RIVER_BANK';
   if (g[38][20] === 'GRASS' || g[38][20] === 'DARK_GRASS') g[38][20] = 'RIVER_BANK';
 
+  // Stone apron connecting west asphalt road (ty: 12) up to Rumah Kosong 01 front door
+  fillRect(g, 8, 11, 10, 11, 'PAVED_ROCK');
+
   g[11][2] = 'SIGN';
+  g[11][11] = 'SIGN';
   g[38][13] = 'SIGN';
   g[11][34] = 'SIGN';
   g[22][80] = 'SIGN';
@@ -389,6 +443,11 @@ function buildArea1DMap(): SceneMap {
   fillRect(g, 32, 26, 33, 41, 'ASPHALT_ROAD');
   fillRect(g, 1, 26, 33, 27, 'ASPHALT_ROAD');
 
+  // Rumah Bu Nurwati & Joni (sisi kanan/timur jalan sebelum tikungan, tx: 37..42, ty: 33..36)
+  const rj = RUMAH_JONI_LAYOUT.building;
+  fillRect(g, rj.tx1, rj.ty1, rj.tx2, rj.ty2, 'HOUSE_WALL');
+  fillRect(g, 34, 37, 42, 37, 'DIRT_PATH');
+
   // Continuous river flowing west from Area 1C Lab waterfall (tx: 83, ty: 14..16),
   // curving smoothly southwest on the west side to exit at Area 4B (tx: 0, ty: 21..23)
   for (let tx = 0; tx <= 83; tx++) {
@@ -426,17 +485,42 @@ function buildArea1DMap(): SceneMap {
   return m;
 }
 
+export const RUMAH_PAK_WANDI_LAYOUT = {
+  scene: 'FOREST' as const,
+  // Rumah Pak Wandi (kakak ayah player) di pelataran selatan Area 2A (8x4 tile)
+  building: { tx1: 16, ty1: 35, tx2: 23, ty2: 38 },
+  // Sebelah kiri rumah: lahan 6x6 Tembakau Lokal
+  leftPlot: { tx1: 8, ty1: 35, tx2: 13, ty2: 40, cropId: 'tembakau_lokal', label: 'Kebun Tembakau Lokal Pak Wandi' },
+  // Sebelah kanan rumah: lahan 6x6 Kopi Arabika
+  rightPlot: { tx1: 26, ty1: 35, tx2: 31, ty2: 40, cropId: 'kopi_arabika', label: 'Kebun Kopi Arabika Pak Wandi' },
+  doorPos: { x: 20.0, y: 39.15 },
+  talkPos: { x: 20.0, y: 39.95 },
+  buildingClickBounds: { x1: 15.6, y1: 33.4, x2: 24.4, y2: 39.35 },
+  leftPlotClickBounds: { x1: 8.0, y1: 34.4, x2: 14.0, y2: 41.0 },
+  rightPlotClickBounds: { x1: 26.0, y1: 34.4, x2: 32.0, y2: 41.0 },
+} as const;
+
+export function stripObjectsInRumahPakWandi(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'FOREST') return true;
+    const inHomesteadOrPlots = o.tx >= 7 && o.tx <= 32 && o.ty >= 31 && o.ty <= 43;
+    const inSouthBridgeApproach = o.tx >= 17 && o.tx <= 21 && o.ty >= 26 && o.ty <= 31;
+    return !(inHomesteadOrPlots || inSouthBridgeApproach);
+  });
+}
+
 function buildForestMap(): SceneMap {
-  // Area 2A: Balanced 1.5x expansion (28x28 -> 42x42, core shifted dx=+7, dy=+7).
-  const m = map('FOREST', 'Area 2A · Hutan & Sungai', 42, 42, 'DARK_GRASS'), g = m.tiles;
-  fillRect(g, 0, 0, 0, 41, 'PEAK_CLIFF');
+  // Area 2A: Expanded south bank (42x48) hosting Pak Wandi's homestead & twin 6x6 tobacco/arabica coffee estates.
+  const m = map('FOREST', 'Area 2A · Hutan & Sungai', 42, 48, 'DARK_GRASS'), g = m.tiles;
+  fillRect(g, 0, 0, 0, 47, 'PEAK_CLIFF');
   fillEllipse(g, 13.5, 15.5, 3.4, 2.6, 'GRASS', ['DARK_GRASS']);
   fillEllipse(g, 21.0, 23.5, 3.8, 2.8, 'GRASS', ['DARK_GRASS']);
   fillEllipse(g, 6.5, 8.5, 3.2, 2.4, 'GRASS', ['DARK_GRASS']);
   fillEllipse(g, 34.5, 10.5, 3.4, 2.8, 'GRASS', ['DARK_GRASS']);
-  fillEllipse(g, 31.0, 34.0, 4.2, 2.8, 'GRASS', ['DARK_GRASS']);
+  fillEllipse(g, 35.0, 36.5, 3.5, 2.8, 'GRASS', ['DARK_GRASS']);
+  fillEllipse(g, 20.0, 38.0, 12.5, 5.4, 'GRASS', ['DARK_GRASS']);
   fillRect(g, 0, 20, 27, 22, 'DIRT_PATH');
-  fillRect(g, 17, 13, 20, 26, 'DIRT_PATH');
+  fillRect(g, 17, 13, 20, 27, 'DIRT_PATH');
 
   // Winding S-curve river aligned at ty: 0 (tx: 21..23) flowing through bridge (28..30, 20..22)
   // and curving west down the bluff into Area 0 (tx: 0, ty: 29..31)
@@ -462,9 +546,27 @@ function buildForestMap(): SceneMap {
 
   fillRect(g, 28, 20, 30, 22, 'WOOD_BRIDGE');
   fillRect(g, 31, 20, 41, 22, 'DIRT_PATH');
+
+  // Southern river footbridge & neat dirt walkways framing Pak Wandi's house and twin 6x6 fields
+  fillRect(g, 18, 28, 20, 31, 'WOOD_BRIDGE');
+  fillRect(g, 18, 32, 20, 33, 'DIRT_PATH');
+  fillRect(g, 14, 32, 25, 33, 'DIRT_PATH');
+  fillRect(g, 14, 34, 15, 42, 'DIRT_PATH');
+  fillRect(g, 24, 34, 25, 42, 'DIRT_PATH');
+  fillRect(g, 8, 41, 31, 42, 'DIRT_PATH');
+  fillRect(g, 16, 39, 23, 40, 'DIRT_PATH');
+
+  // Pak Wandi house solid collision footprint (tx: 16..23, ty: 35..38)
+  const pw = RUMAH_PAK_WANDI_LAYOUT.building;
+  fillRect(g, pw.tx1, pw.ty1, pw.tx2, pw.ty1 + 1, 'HOUSE_ROOF');
+  fillRect(g, pw.tx1, pw.ty1 + 2, pw.tx2, pw.ty2, 'HOUSE_WALL');
+
   g[19][2] = 'SIGN';
   g[19][27] = 'SIGN';
   g[19][39] = 'SIGN';
+  g[41][15] = 'SIGN';
+  g[41][24] = 'SIGN';
+
   m.portals = [
     { x1: 0, y1: 19.6, x2: 0.85, y2: 22.4, targetScene: 'FARM', spawnX: 40.2, spawnY: 21.0 },
     { x1: 41.15, y1: 19.6, x2: 42, y2: 22.4, targetScene: 'CLIFF', spawnX: 1.5, spawnY: 21.0 },
@@ -495,14 +597,23 @@ function buildPeakMap(): SceneMap {
   fillRect(g, 39, 0, 41, 41, 'PEAK_CLIFF');
   fillRect(g, 0, 39, 41, 41, 'PEAK_CLIFF');
 
-  // Western river descending straight north-to-south from AREA 4B (tx: 11..13, ty: 0..41)
+  // Western river descending from AREA 4B, curving left around ty: 10..26 (tx: 4..6) to avoid Rumah Blok Timur & KBT, then rejoining tx: 11..13
   for (let ty = 0; ty <= 41; ty++) {
-    if (ty >= 2 && ty <= 38) {
-      g[ty][10] = 'RIVER_BANK';
-      g[ty][14] = 'RIVER_BANK';
-    }
-    fillRect(g, 11, ty, 13, ty, 'RIVER_WATER');
+    const rtx = ty >= 10 && ty <= 26 ? 5 : 12;
+    fillRect(g, rtx - 1, ty, rtx - 1, ty, 'RIVER_BANK');
+    fillRect(g, rtx + 1, ty, rtx + 1, ty, 'RIVER_BANK');
+    fillRect(g, rtx, ty, rtx + 1, ty, 'RIVER_WATER');
   }
+
+  // Yellow Earth (Tanah Kuning) courtyard surrounding Rumah Blok Timur (tx: 12..22, ty: 13..22)
+  fillRect(g, 12, 13, 22, 22, 'BEACH_SAND');
+
+  // Rumah Blok Timur in Area 4A (tx: 14..20, ty: 15..18)
+  fillRect(g, 14, 15, 20, 16, 'HOUSE_ROOF');
+  fillRect(g, 14, 17, 20, 18, 'HOUSE_WALL');
+
+  // Asphalt road connecting main N-S path (tx: 20..21) west to Rumah Blok Timur front door
+  fillRect(g, 14, 19, 21, 20, 'ASPHALT_ROAD');
 
   // Rock outcrop framing Ancient Mysterious Cave (tx: 26..27, ty: 10)
   fillRect(g, 25, 7, 28, 9, 'PEAK_CLIFF');
@@ -516,13 +627,14 @@ function buildPeakMap(): SceneMap {
 
   g[2][19] = 'SIGN';
   g[12][25] = 'SIGN';
+  g[21][19] = 'SIGN';
 
   m.portals = [
     { x1: 19.6, y1: 0, x2: 22.4, y2: 0.9, targetScene: 'AREA_3A_WEST', spawnX: 21.0, spawnY: 82.0 },
   ];
   m.interactZones = [
     { id: 'MYSTERIOUS_CAVE', x1: 25.2, y1: 10.5, x2: 28.8, y2: 12.5 },
-    { id: 'STREAM', x1: 13.2, y1: 17.0, x2: 15.8, y2: 22.0 },
+    { id: 'STREAM', x1: 6.2, y1: 15.0, x2: 8.8, y2: 20.0 },
   ];
   return m;
 }
@@ -640,6 +752,122 @@ function buildLabMap(): SceneMap {
   return m;
 }
 
+export const RUMAH_KOSONG_01_LAYOUT = {
+  scene: 'AREA_1A' as const,
+  // Rumah Kosong 01 (bekas aset rumah sebelumnya) dipindahkan ke barat Alun-Alun sisi utara jalan aspal
+  building: { tx1: 6, ty1: 7, tx2: 12, ty2: 10 },
+  doorPos: { x: 9.5, y: 11.05 },
+  talkPos: { x: 9.5, y: 12.1 },
+  signTile: { tx: 11, ty: 11 },
+  signClickBounds: { x1: 10.75, y1: 10.65, x2: 12.25, y2: 12.25 },
+  buildingClickBounds: { x1: 5.55, y1: 5.55, x2: 13.45, y2: 11.25 },
+} as const;
+
+export function stripObjectsInRumahKosong01(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'AREA_1A') return true;
+    const inFootprintOrApron = o.tx >= 5 && o.tx <= 13 && o.ty >= 6 && o.ty <= 11;
+    return !inFootprintOrApron;
+  });
+}
+
+export const RUMAH_BLOK_TIMUR_LAYOUT = {
+  scene: 'PEAK' as const,
+  // Rumah Blok Timur (kediaman Maharani CS & Riana GM di Area 4A / PEAK)
+  building: { tx1: 14, ty1: 15, tx2: 20, ty2: 18 },
+  lawnBounds: { tx1: 12, ty1: 13, tx2: 22, ty2: 22 },
+  doorPos: { x: 17.5, y: 19.05 },
+  talkPos: { x: 17.5, y: 20.35 },
+  signTile: { tx: 21, ty: 19 },
+  signClickBounds: { x1: 20.8, y1: 18.65, x2: 22.2, y2: 20.2 },
+  buildingClickBounds: { x1: 13.55, y1: 14.35, x2: 20.45, y2: 19.25 },
+} as const;
+
+export const RUMAH_BLOK_BARAT_LAYOUT = {
+  scene: 'CLIFF' as const,
+  // Rumah Blok Barat (kediaman Maharani CS & Riana GM) di sisi utara jalan masuk Area 2B sebelum KBT1
+  building: { tx1: 4, ty1: 12, tx2: 10, ty2: 15 },
+  lawnBounds: { tx1: 2, ty1: 8, tx2: 12, ty2: 19 },
+  southGardenBounds: { tx1: 3, ty1: 23, tx2: 12, ty2: 25 },
+  doorPos: { x: 7.5, y: 16.05 },
+  talkPos: { x: 7.5, y: 17.35 },
+  signTile: { tx: 9, ty: 17 },
+  signClickBounds: { x1: 8.8, y1: 16.65, x2: 10.2, y2: 18.2 },
+  buildingClickBounds: { x1: 3.55, y1: 10.35, x2: 11.45, y2: 16.25 },
+  shadeTrees: [
+    { tx: 3, ty: 10, scale: 1.06 },
+    { tx: 7, ty: 9, scale: 1.08 },
+    { tx: 11, ty: 10, scale: 1.04 },
+    { tx: 2, ty: 13, scale: 1.02 },
+    { tx: 2, ty: 17, scale: 0.98 },
+    { tx: 12, ty: 14, scale: 1.00 },
+    { tx: 4, ty: 24, scale: 1.02 },
+    { tx: 11, ty: 24, scale: 0.98 },
+  ] as readonly { tx: number; ty: number; scale: number }[],
+  ornamentalTrees: [
+    { tx: 3.65, ty: 16.55, scale: 0.96, variant: 0 as const },
+    { tx: 11.45, ty: 16.55, scale: 0.96, variant: 1 as const },
+    { tx: 5.05, ty: 17.65, scale: 0.88, variant: 2 as const },
+    { tx: 11.15, ty: 18.85, scale: 0.92, variant: 0 as const },
+    { tx: 2.85, ty: 19.25, scale: 0.90, variant: 1 as const },
+    { tx: 6.15, ty: 23.85, scale: 0.88, variant: 2 as const },
+    { tx: 9.25, ty: 23.85, scale: 0.90, variant: 1 as const },
+  ],
+  flowerClusters: [
+    { tx: 4.35, ty: 16.35, scale: 1.06, variant: 0 as const },
+    { tx: 5.35, ty: 16.40, scale: 1.02, variant: 1 as const },
+    { tx: 9.65, ty: 16.40, scale: 1.04, variant: 2 as const },
+    { tx: 10.65, ty: 16.35, scale: 1.06, variant: 3 as const },
+    { tx: 5.65, ty: 18.35, scale: 1.00, variant: 1 as const },
+    { tx: 5.75, ty: 19.35, scale: 0.98, variant: 0 as const },
+    { tx: 8.35, ty: 18.35, scale: 1.02, variant: 2 as const },
+    { tx: 8.45, ty: 19.35, scale: 1.00, variant: 3 as const },
+    { tx: 9.55, ty: 19.15, scale: 1.04, variant: 1 as const },
+    { tx: 3.45, ty: 18.65, scale: 1.02, variant: 2 as const },
+    { tx: 3.35, ty: 14.55, scale: 0.98, variant: 3 as const },
+    { tx: 11.55, ty: 12.65, scale: 0.98, variant: 0 as const },
+    { tx: 5.15, ty: 23.55, scale: 1.04, variant: 1 as const },
+    { tx: 7.45, ty: 23.65, scale: 1.08, variant: 0 as const },
+    { tx: 8.45, ty: 23.70, scale: 1.02, variant: 2 as const },
+    { tx: 10.35, ty: 23.60, scale: 1.04, variant: 3 as const },
+  ],
+  ornamentalGrasses: [
+    { tx: 3.95, ty: 16.20, scale: 1.00, variant: 1 as const },
+    { tx: 4.85, ty: 16.25, scale: 0.96, variant: 0 as const },
+    { tx: 10.15, ty: 16.25, scale: 0.98, variant: 2 as const },
+    { tx: 11.05, ty: 16.20, scale: 1.02, variant: 1 as const },
+    { tx: 5.45, ty: 17.15, scale: 0.94, variant: 2 as const },
+    { tx: 8.65, ty: 17.25, scale: 0.96, variant: 0 as const },
+    { tx: 3.85, ty: 19.35, scale: 1.04, variant: 1 as const },
+    { tx: 4.75, ty: 19.45, scale: 0.96, variant: 2 as const },
+    { tx: 10.25, ty: 19.40, scale: 1.02, variant: 0 as const },
+    { tx: 11.95, ty: 18.25, scale: 0.98, variant: 1 as const },
+    { tx: 3.15, ty: 11.85, scale: 1.02, variant: 2 as const },
+    { tx: 5.35, ty: 10.85, scale: 0.96, variant: 0 as const },
+    { tx: 9.65, ty: 10.85, scale: 0.96, variant: 1 as const },
+    { tx: 11.75, ty: 11.85, scale: 1.02, variant: 2 as const },
+    { tx: 3.55, ty: 23.55, scale: 0.96, variant: 0 as const },
+    { tx: 6.75, ty: 24.45, scale: 1.00, variant: 2 as const },
+    { tx: 9.85, ty: 24.45, scale: 0.98, variant: 1 as const },
+    { tx: 11.85, ty: 23.55, scale: 0.96, variant: 0 as const },
+  ],
+} as const;
+
+export function isMaharaniGardenShadeTreeTile(scene: SceneId, tx: number, ty: number): boolean {
+  if (scene !== 'CLIFF') return false;
+  return RUMAH_BLOK_BARAT_LAYOUT.shadeTrees.some((t) => t.tx === tx && t.ty === ty);
+}
+
+export function stripObjectsInRumahBlokBarat(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'CLIFF') return true;
+    const inNorthCourtyard = o.tx >= 1 && o.tx <= 13 && o.ty >= 8 && o.ty <= 19;
+    const inSouthGarden = o.tx >= 2 && o.tx <= 13 && o.ty >= 23 && o.ty <= 26;
+    const onMainEntryPath = o.tx >= 1 && o.tx <= 15 && o.ty >= 20 && o.ty <= 22;
+    return !(inNorthCourtyard || inSouthGarden || onMainEntryPath);
+  });
+}
+
 function buildCliffMap(): SceneMap {
   // Area 2B: Balanced 1.5x expansion (28x28 -> 42x42, core shifted dx=+7, dy=+7).
   const m = map('CLIFF', 'Area 2B · Tebing dan Bukit Batu', 42, 42, 'MOUNTAIN_ROCK'), g = m.tiles;
@@ -682,12 +910,28 @@ function buildCliffMap(): SceneMap {
   fillEllipse(g, 32.0, 32.5, 2.2, 1.6, 'MOUNTAIN_MOSS');
 
   // Canyon floor & western stair descent aligned with Forest east portal (ty: 20..22)
-  fillRect(g, 0, 20, 12, 22, 'DIRT_PATH');
+  fillRect(g, 0, 20, 13, 22, 'DIRT_PATH');
   fillEllipse(g, 16.5, 20.8, 4.8, 2.4, 'RIVER_BANK');
   fillEllipse(g, 19.5, 21.0, 2.6, 7.2, 'RIVER_BANK');
   fillEllipse(g, 25.5, 21.0, 5.2, 2.2, 'RIVER_BANK');
   fillRect(g, 20, 28, 22, 41, 'MOUNTAIN_ROCK');
+
+  // Maharani CS lush grass garden courtyard north of the entry road (tx: 2..12, ty: 8..19) + south border
+  fillEllipse(g, 7.2, 14.5, 5.2, 5.4, 'GRASS', ['MOUNTAIN_ROCK', 'MOUNTAIN_MOSS']);
+  fillRect(g, 3, 11, 12, 19, 'GRASS');
+  fillEllipse(g, 7.5, 24.0, 4.8, 1.5, 'GRASS', ['MOUNTAIN_ROCK', 'MOUNTAIN_MOSS']);
+
+  // Front doorstep apron & footpath connecting Maharani CS house down to main road (ty: 20..22)
+  fillRect(g, 6, 16, 8, 16, 'DIRT_PATH');
+  fillRect(g, 6, 17, 7, 19, 'DIRT_PATH');
+
+  // Solid collision footprint for Rumah Blok Barat (tx: 4..10, ty: 12..15)
+  const rm = RUMAH_BLOK_BARAT_LAYOUT.building;
+  fillRect(g, rm.tx1, rm.ty1, rm.tx2, rm.ty1 + 1, 'HOUSE_ROOF');
+  fillRect(g, rm.tx1, rm.ty1 + 2, rm.tx2, rm.ty2, 'HOUSE_WALL');
+
   g[19][2] = 'SIGN';
+  g[RUMAH_BLOK_BARAT_LAYOUT.signTile.ty][RUMAH_BLOK_BARAT_LAYOUT.signTile.tx] = 'SIGN';
   m.portals = [
     { x1: 0, y1: 19.6, x2: 0.85, y2: 22.4, targetScene: 'FOREST', spawnX: 40.2, spawnY: 21.0 },
     { x1: 19.6, y1: 41.1, x2: 22.4, y2: 42, targetScene: 'AREA_3B', spawnX: 63.0, spawnY: 1.8 },
@@ -929,12 +1173,19 @@ export const BALAI_DESA_LAYOUT = {
 
 export const PT3_LAYOUT = {
   scene: 'AREA_1A' as const,
-  // PT3 (Paguyuban Tani Ternak & Tambak) di barat daya Alun-Alun (tx: 13..20, ty: 26..29)
-  building: { tx1: 13, ty1: 26, tx2: 20, ty2: 29 },
-  doorPos: { x: 16.5, y: 30.15 },
-  talkPos: { x: 16.5, y: 31.15 },
-  buildingClickBounds: { x1: 12.4, y1: 24.8, x2: 20.6, y2: 30.3 },
+  // PT3 (Paguyuban Tani Ternak & Tambak) di barat daya Alun-Alun (tx: 4..11, ty: 26..29)
+  building: { tx1: 4, ty1: 26, tx2: 11, ty2: 29 },
+  doorPos: { x: 7.5, y: 30.15 },
+  talkPos: { x: 7.5, y: 31.15 },
+  buildingClickBounds: { x1: 3.4, y1: 24.8, x2: 11.6, y2: 30.3 },
 } as const;
+
+export function stripObjectsInPt3(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'AREA_1A') return true;
+    return !(o.tx >= 3 && o.tx <= 12 && o.ty >= 25 && o.ty <= 31);
+  });
+}
 
 export const ARCADE_BUILDING_LAYOUT = {
   scene: 'AREA_1A' as const,
@@ -944,6 +1195,22 @@ export const ARCADE_BUILDING_LAYOUT = {
   talkPos: { x: 40.5, y: 23.0 },
   buildingClickBounds: { x1: 36.2, y1: 16.0, x2: 45.8, y2: 22.5 },
 } as const;
+
+export const RUMAH_JONI_LAYOUT = {
+  scene: 'AREA_1D' as const,
+  // Rumah Bu Nurwati & Joni di Area 1B sisi timur jalan sebelum tikungan (tx: 37..42, ty: 33..36)
+  building: { tx1: 37, ty1: 33, tx2: 42, ty2: 36 },
+  doorPos: { x: 40.8, y: 37.15 },
+  talkPos: { x: 40.8, y: 37.85 },
+  buildingClickBounds: { x1: 36.4, y1: 31.4, x2: 43.6, y2: 37.25 },
+} as const;
+
+export function stripObjectsInRumahJoni(objects: WorldObject[]): WorldObject[] {
+  return objects.filter((o) => {
+    if (o.scene !== 'AREA_1D') return true;
+    return !(o.tx >= 36 && o.tx <= 43 && o.ty >= 32 && o.ty <= 37);
+  });
+}
 
 function buildArea3AWestMap(): SceneMap {
   // AREA 4B · Lembah Barat: Balanced 1.5x expansion (28x56 -> 42x84, core shifted dx=+7, dy=+14).
@@ -1353,13 +1620,12 @@ export function createForestSceneObjects(startSeq = 200): WorldObject[] {
     [27, 3], [32, 3], [37, 2],
     [30, 7], [35, 6], [40, 5],
     [32, 12], [38, 11], [35, 15], [39, 16],
-    // South-west & central woods (ty: 24..40)
-    [3, 25], [8, 25], [12, 27], [17, 27],
-    [4, 33], [9, 34], [14, 37], [20, 35],
-    [3, 39], [9, 39], [19, 39], [25, 38],
+    // South-west & south perimeter woodland (clear of Pak Wandi homestead tx:7..32, ty:31..43)
+    [3, 25], [8, 25], [12, 27], [17, 26],
+    [4, 33], [3, 39], [5, 45], [10, 45], [16, 45], [22, 45], [28, 45],
     // South-east woods
-    [31, 25], [37, 25], [34, 30], [39, 30],
-    [31, 35], [36, 36], [39, 39],
+    [34, 25], [37, 25], [34, 30], [39, 30],
+    [35, 36], [39, 39], [35, 44], [39, 45],
   ];
   for (const [x, y] of trees) objs.push(makeObj('FOREST', x, y, 'TREE', `obj_${seq++}`, '', 'Pohon Hutan Rimbun'));
 
@@ -1368,8 +1634,8 @@ export function createForestSceneObjects(startSeq = 200): WorldObject[] {
     [10, 8, 'buah_mangga'], [14, 8, 'buah_durian'], [17, 10, 'kelapa_gading'],
     [9, 14, 'buah_durian'], [14, 14, 'buah_mangga'], [21, 14, 'kelapa_gading'],
     [31, 17, 'buah_mangga'], [9, 23, 'kelapa_gading'], [15, 24, 'buah_durian'],
-    [21, 18, 'buah_mangga'], [29, 32, 'buah_durian'],
-    [5, 6, 'buah_mangga'], [36, 8, 'kelapa_gading'], [36, 26, 'buah_mangga'], [9, 36, 'buah_durian'],
+    [21, 18, 'buah_mangga'], [34, 33, 'buah_durian'],
+    [5, 6, 'buah_mangga'], [36, 8, 'kelapa_gading'], [36, 26, 'buah_mangga'], [5, 38, 'buah_durian'],
     [3, 7, 'buah_mangga'], [12, 3, 'buah_durian'], [19, 6, 'kelapa_gading'],
     [6, 10, 'buah_durian'], [16, 12, 'buah_mangga'],
     [25, 4, 'buah_mangga'], [34, 4, 'buah_durian'], [38, 6, 'kelapa_gading'],
@@ -1377,16 +1643,16 @@ export function createForestSceneObjects(startSeq = 200): WorldObject[] {
     [34, 17, 'buah_durian'], [24, 14, 'kelapa_gading'],
     [5, 23, 'buah_durian'], [13, 22, 'buah_mangga'], [24, 24, 'kelapa_gading'],
     [34, 23, 'buah_mangga'], [38, 23, 'buah_durian'], [33, 29, 'kelapa_gading'],
-    [38, 28, 'buah_durian'], [5, 35, 'buah_mangga'], [12, 35, 'kelapa_gading'],
-    [18, 33, 'buah_mangga'], [25, 35, 'buah_durian'], [32, 35, 'kelapa_gading'],
-    [24, 39, 'buah_mangga'], [28, 39, 'buah_durian'], [39, 37, 'kelapa_gading'],
+    [38, 28, 'buah_durian'], [4, 42, 'buah_mangga'], [13, 45, 'kelapa_gading'],
+    [19, 46, 'buah_mangga'], [25, 45, 'buah_durian'], [33, 42, 'kelapa_gading'],
+    [30, 45, 'buah_mangga'], [38, 43, 'buah_durian'], [39, 36, 'kelapa_gading'],
   ];
   for (const [x, y, fruitId] of fruitTrees) objs.push(makeObj('FOREST', x, y, 'FRUIT_TREE', `obj_${seq++}`, fruitId));
 
   const rocks: [number, number][] = [
-    [11, 24], [16, 26], [22, 24], [29, 13], [15, 10],
-    [29, 10], [32, 26], [28, 30], [21, 32],
-    [6, 15], [35, 33], [17, 35],
+    [11, 24], [16, 25], [22, 24], [29, 13], [15, 10],
+    [29, 10], [32, 26], [28, 30], [5, 44],
+    [6, 15], [35, 33], [36, 44],
   ];
   for (const [x, y] of rocks) objs.push(makeObj('FOREST', x, y, 'ROCK', `obj_${seq++}`));
 
@@ -1399,13 +1665,13 @@ export function createForestSceneObjects(startSeq = 200): WorldObject[] {
   for (const [x, y, id] of forage) objs.push(makeObj('FOREST', x, y, 'FORAGE', `obj_${seq++}`, id));
 
   const extras: [number, number, 'WEED' | 'TWIG'][] = [
-    [13, 24, 'WEED'], [14, 24, 'TWIG'], [16, 25, 'WEED'],
+    [13, 24, 'WEED'], [14, 24, 'TWIG'], [16, 24, 'WEED'],
     [27, 29, 'WEED'], [31, 26, 'TWIG'], [30, 25, 'WEED'],
-    [19, 27, 'TWIG'], [22, 32, 'WEED'], [31, 30, 'TWIG'],
+    [35, 28, 'TWIG'], [6, 42, 'WEED'], [34, 41, 'TWIG'],
     [6, 33, 'WEED'], [36, 14, 'TWIG'], [11, 4, 'WEED'],
   ];
   for (const [x, y, k] of extras) objs.push(makeObj('FOREST', x, y, k, `obj_${seq++}`));
-  return objs;
+  return stripObjectsInRumahPakWandi(objs);
 }
 
 export function createFarmSceneObjects(startSeq = 1): WorldObject[] {
@@ -1416,7 +1682,7 @@ export function createFarmSceneObjects(startSeq = 1): WorldObject[] {
     [21, 1], [25, 1], [24, 5], [23, 9], [22, 16], [26, 18], [25, 15],
     // Expanded right & bottom orchard/pasture trees
     [29, 3], [33, 2], [37, 4], [32, 8], [38, 9], [34, 15], [39, 16], [33, 25], [38, 25],
-    [3, 28], [7, 30], [11, 28], [3, 35], [8, 36], [12, 34], [25, 34], [31, 35], [37, 34],
+    [3, 28], [7, 30], [11, 28], [3, 35], [8, 36], [12, 34], [39, 34], [39, 37],
   ];
   return coords.map(([x, y], i) => makeObj('FARM', x, y, 'TREE', `obj_${startSeq + i}`, '', 'Pohon Kayu Kebun'));
 }
@@ -1441,7 +1707,7 @@ export function createArea1DObjects(startSeq = 7000): WorldObject[] {
     // Original 16 Kalabas trees
     [17, 9], [23, 10], [31, 9], [36, 10],
     [16, 23], [21, 24], [31, 24],
-    [17, 31], [24, 31], [38, 32],
+    [17, 31], [24, 31], [46, 31],
     [5, 5], [11, 6], [6, 30], [11, 35], [29, 36], [4, 38],
     // +16 additional Kalabas trees (total 32 = 2x)
     [44, 5], [51, 6], [59, 5], [67, 6], [75, 5], [79, 9], [43, 9], [64, 9],
@@ -1453,7 +1719,7 @@ export function createArea1DObjects(startSeq = 7000): WorldObject[] {
   const weeds: [number, number][] = [
     [20, 10], [28, 10], [36, 25], [49, 10], [61, 24],
     [22, 30], [28, 32], [51, 27], [58, 26], [64, 29],
-    [8, 10], [10, 16], [72, 9], [75, 28], [68, 35], [42, 36],
+    [8, 10], [10, 16], [72, 9], [75, 28], [68, 35], [45, 37],
   ];
   for (const [x, y] of weeds) {
     out.push(makeObj('AREA_1D', x, y, 'WEED', `obj_${n++}`));
@@ -1532,10 +1798,10 @@ export function createPeakSceneObjects(startSeq = 4500): WorldObject[] {
 
 export function createCliffSceneObjects(startSeq = 5500): WorldObject[] {
   const coords: [number, number][] = [
-    [10, 12], [12, 13], [12, 15], [17, 12], [21, 13], [28, 12], [28, 14], [27, 16], [29, 18],
-    [13, 25], [15, 27], [11, 28], [12, 29], [18, 29], [21, 29], [26, 26], [28, 25], [28, 28], [24, 28],
+    [17, 12], [21, 13], [28, 12], [28, 14], [27, 16], [29, 18],
+    [13, 28], [15, 27], [11, 29], [14, 30], [18, 29], [21, 29], [26, 26], [28, 25], [28, 28], [24, 28],
     [23, 19], [27, 19], [29, 22],
-    [6, 9], [33, 9], [6, 32], [33, 33],
+    [18, 8], [33, 9], [6, 32], [33, 33],
   ];
   return coords.map(([x, y], i) => makeObj('CLIFF', x, y, 'ROCK', `cliff_rock_${startSeq + i}`, '', 'Batu Bukit'));
 }
@@ -1723,11 +1989,23 @@ export function upgradeWorldObjectsToLatestTreeLayout(existingObjs: WorldObject[
       !(o.scene === 'LAB' && (o.kind === 'FRUIT_TREE' || o.kind === 'FORAGE'))
   );
 
-  return spawnFallenKalabasDrops([
-    ...retained,
-    ...area1DUpgraded,
-    ...orchardUpgraded,
-    ...labTreesUpgraded,
-    ...forestUpgraded,
-  ]);
+  return stripObjectsInRumahBlokTimurPeak(
+    stripObjectsInPt3(
+      stripObjectsInRumahKosong01(
+        stripObjectsInRumahBlokBarat(
+          stripObjectsInPakWahyuArea0Plot(
+            stripObjectsInRumahPakWandi(
+              spawnFallenKalabasDrops([
+                ...retained,
+                ...area1DUpgraded,
+                ...orchardUpgraded,
+                ...labTreesUpgraded,
+                ...forestUpgraded,
+              ])
+            )
+          )
+        )
+      )
+    )
+  );
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Anchor, Clock, Fish, Home, MapPin, UserCheck, Waves, X } from 'lucide-react';
 import { WAHYU_SPRITE_URL } from '../engine/wahyuRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface WahyuModalProps {
   playerName?: string;
@@ -8,6 +9,7 @@ interface WahyuModalProps {
   locationLabel: string;
   scheduleSummary?: string;
   greeting: string;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -41,6 +43,7 @@ export const WahyuModal: React.FC<WahyuModalProps> = ({
   locationLabel,
   scheduleSummary = 'Jadwal Harian (06.00–18.00): 06.00 Patroli Tambak · 09.00 Pantai & Dermaga · 12.00 Tambak (atau Hutan Timur tiap 3 hari sekali) · 16.00 Beres-Beres Rumah · 18.00 Istirahat di Dalam Rumah.',
   greeting,
+  relationshipLevel = 1,
   onClose,
 }) => {
   const [portraitFailed, setPortraitFailed] = useState(false);
@@ -71,9 +74,12 @@ export const WahyuModal: React.FC<WahyuModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Pak Wahyu · Pemilik Tambak Mina Jaya
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Pak Wahyu · Pemilik Tambak Mina Jaya
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

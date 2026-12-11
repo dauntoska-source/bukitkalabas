@@ -9,6 +9,10 @@ import {
   createPeakSceneObjects,
   EXPANDED_FARM_BED_BOUNDS,
   SCENE_MAPS,
+  stripObjectsInPakWahyuArea0Plot,
+  stripObjectsInPt3,
+  stripObjectsInRumahBlokBarat,
+  stripObjectsInRumahKosong01,
   syncExpandedFarmZone,
   upgradeWorldObjectsToLatestTreeLayout,
 } from './engine/maps';
@@ -73,7 +77,15 @@ function migrateWorldLayoutForKey(storageKey: string): void {
     );
     syncExpandedFarmZone(expandedFarmBuilt);
 
-    const spawnedObjects = upgradeWorldObjectsToLatestTreeLayout(baseObjects);
+    const spawnedObjects = stripObjectsInPt3(
+      stripObjectsInRumahKosong01(
+        stripObjectsInRumahBlokBarat(
+          stripObjectsInPakWahyuArea0Plot(
+            upgradeWorldObjectsToLatestTreeLayout(baseObjects)
+          )
+        )
+      )
+    );
     save.worldObjects = expandedFarmBuilt
       ? spawnedObjects.filter(
           (o) =>

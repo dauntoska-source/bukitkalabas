@@ -419,7 +419,7 @@ export function stepNpcTowardTarget(
 ): boolean {
   const arriveDist = options?.arriveDist ?? 0.2;
   const radius = options?.radius ?? NPC_COLLISION_RADIUS;
-  const walkCycleFactor = options?.walkCycleFactor ?? 2.4;
+  const walkCycleFactor = options?.walkCycleFactor ?? 6.28;
   const avoidColliders = colliders.filter((c) => c.id !== entityId);
 
   if (!canStandAtStatic(scene, npc.x, npc.y, worldObjects, radius)) {
@@ -571,6 +571,15 @@ export function stepNpcTowardTarget(
   npc.isMoving = movedTotal > 0.0005;
   if (npc.isMoving) {
     npc.walkCycle += movedTotal * walkCycleFactor;
+  } else {
+    // Smoothly ease walkCycle toward nearest neutral stance (multiples of Math.PI where sin(phase) == 0)
+    const targetCycle = Math.round(npc.walkCycle / Math.PI) * Math.PI;
+    const diff = targetCycle - npc.walkCycle;
+    if (Math.abs(diff) > 0.005) {
+      npc.walkCycle += diff * Math.min(1, worldDt * 10);
+    } else {
+      npc.walkCycle = targetCycle;
+    }
   }
 
   return Math.hypot(target.x - npc.x, target.y - npc.y) <= arriveDist;

@@ -1,6 +1,6 @@
-import { DAYS_PER_SEASON, SEASON_ORDER } from '../data/cropsAndItems';
-import { SceneId, Season, WorldObject } from '../types/game';
-import { TILE_SIZE } from './maps';
+import { CROPS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/cropsAndItems';
+import { PlotState, SceneId, Season, WorldObject } from '../types/game';
+import { PAK_WAHYU_AREA0_PLOT_LAYOUT, TILE_SIZE } from './maps';
 import { DynamicCollider, stepNpcTowardTarget } from './collision';
 import { findNearestWalkableTile, Waypoint } from './pathfinding';
 import type { FacingDir } from './renderer';
@@ -25,6 +25,9 @@ type WahyuPhaseKind =
   | 'TAMBAK_PATROL'
   | 'BEACH_PATROL'
   | 'AFTERNOON_PATROL'
+  | 'TO_AREA0_PLOT'
+  | 'AREA0_PLOT_CARE'
+  | 'RETURN_FROM_AREA0_PLOT'
   | 'TO_FOREST'
   | 'FOREST_STROLL'
   | 'RETURN_FROM_FOREST'
@@ -121,6 +124,79 @@ const EVENING_YARD_WAYPOINTS: PatrolWaypoint[] = [
   { x: 81.5, y: 6.85, face: 'DOWN', pauseSec: 2.6 },
 ];
 
+const AREA0_PLOT_WAYPOINTS: PatrolWaypoint[] = [
+  { x: 24.5, y: 35.5, face: 'RIGHT', pauseSec: 2.0 },
+  { x: 24.5, y: 33.5, face: 'RIGHT', pauseSec: 2.4 },
+  { x: 26.5, y: 32.5, face: 'DOWN', pauseSec: 2.6 },
+  { x: 31.5, y: 32.5, face: 'DOWN', pauseSec: 2.6 },
+  { x: 36.5, y: 32.5, face: 'DOWN', pauseSec: 2.4 },
+  { x: 37.5, y: 35.5, face: 'LEFT', pauseSec: 2.5 },
+  { x: 36.5, y: 38.4, face: 'UP', pauseSec: 2.6 },
+  { x: 31.5, y: 38.4, face: 'UP', pauseSec: 2.6 },
+  { x: 26.5, y: 38.4, face: 'UP', pauseSec: 2.4 },
+  { x: 24.5, y: 37.5, face: 'RIGHT', pauseSec: 2.2 },
+];
+
+export function isWahyuArea0PlantingSeason(season: Season): boolean {
+  return season === 'LABUH' || season === 'PENGHUJAN';
+}
+
+export function buildArea0PakWahyuPlots(season: Season, dayInSeason: number): PlotState[] {
+  const safeDay = Math.max(1, Math.min(DAYS_PER_SEASON, Math.floor(dayInSeason)));
+  const isPlanting = isWahyuArea0PlantingSeason(season);
+  const plots: PlotState[] = [];
+  const { tx1, ty1, tx2, ty2 } = PAK_WAHYU_AREA0_PLOT_LAYOUT;
+
+  for (let ty = ty1; ty <= ty2; ty++) {
+    const rowIdx = ty - ty1; // 0..4
+    // Rows 0..2 (36 plots): Padi Sawah, Rows 3..4 (24 plots): Kangkung
+    const cropId = rowIdx < 3 ? 'padi_sawah' : 'kangkung';
+    const crop = CROPS[cropId];
+    const gDays = crop?.growthDays ?? 4;
+    const readyToHarvest = isPlanting && safeDay % gDays === 0;
+    const growthProgress = !isPlanting
+      ? 0
+      : readyToHarvest
+        ? gDays
+        : (safeDay - 1) % gDays;
+
+    for (let tx = tx1; tx <= tx2; tx++) {
+      plots.push({
+        key: `AREA0_WAHYU:${tx}:${ty}`,
+        scene: 'FARM',
+        tx,
+        ty,
+        tilled: true,
+        watered: isPlanting,
+        fertilized: false,
+        dryDays: 0,
+        cropId: isPlanting ? cropId : null,
+        growthProgress: isPlanting ? growthProgress : 0,
+        readyToHarvest: isPlanting ? readyToHarvest : false,
+        wilted: false,
+      });
+    }
+  }
+
+  return plots;
+}
+
+export function getPakWahyuArea0PlotStatusText(season: Season, dayInSeason: number): string {
+  const safeDay = Math.max(1, Math.min(DAYS_PER_SEASON, Math.floor(dayInSeason)));
+  if (!isWahyuArea0PlantingSeason(season)) {
+    return 'Lahan 12×5 Pak Wahyu (Bera Musim Kering): Sedang diistirahatkan di musim Mareng/Kemarau agar Pak Wahyu fokus mengurusi Tambak Mina Jaya.';
+  }
+  const padiReady = safeDay % (CROPS.padi_sawah?.growthDays ?? 4) === 0;
+  const kangkungReady = safeDay % (CROPS.kangkung?.growthDays ?? 2) === 0;
+  if (padiReady && kangkungReady) {
+    return 'Lahan 12×5 Pak Wahyu (Musim Basah): Padi Sawah & Kangkung sedang rimbun siap panen hari ini!';
+  }
+  if (kangkungReady) {
+    return 'Lahan 12×5 Pak Wahyu (Musim Basah): Kangkung siap petik hari ini, sementara Padi Sawah tumbuh subur.';
+  }
+  return `Lahan 12×5 Pak Wahyu (${season === 'LABUH' ? 'Musim Labuh' : 'Musim Penghujan'}): Padi Sawah & Kangkung tumbuh subur dari aliran sungai selatan.`;
+}
+
 function getTotalDayNumber(year: number, season: Season, dayInSeason: number): number {
   const seasonIdx = Math.max(0, SEASON_ORDER.indexOf(season));
   return Math.max(1, (Math.max(1, year) - 1) * SEASON_ORDER.length * DAYS_PER_SEASON + seasonIdx * DAYS_PER_SEASON + dayInSeason);
@@ -149,8 +225,10 @@ export function getWahyuScheduleInfo(
   const name = playerName.trim() || 'Petani';
   const farm = farmName.trim() || 'Kebun Nusantara';
   const forestDay = isWahyuForestDay(year, season, dayInSeason);
-  const scheduleSummary =
-    'Jadwal Harian (06.00–18.00): 06.00 Patroli Tambak → 09.00 Pantai & Dermaga → 12.00 Tambak (atau Hutan Timur tiap 3 hari sekali) → 16.00 Beres-Beres Rumah → 18.00 Istirahat di Dalam Rumah.';
+  const plantingSeason = isWahyuArea0PlantingSeason(season);
+  const scheduleSummary = plantingSeason
+    ? 'Jadwal Musim Labuh & Penghujan (06.00–18.00): 06.00 Patroli Tambak → 09.00 Pantai & Dermaga → 12.00 Merawat Lahan Padi & Kangkung 12×5 di Area 0 (atau Hutan Timur tiap 3 hari sekali) → 16.00 Beres-Beres Rumah.'
+    : 'Jadwal Musim Mareng & Kemarau (06.00–18.00): Fokus penuh mengurusi Tambak Mina Jaya & Pesisir Area 3A (06.00 Tambak → 09.00 Pantai → 12.00 Tambak/Hutan Timur → 16.00 Rumah).';
 
   if (timeMinutes < WAHYU_TIME_MORNING_START || timeMinutes >= WAHYU_TIME_INDOORS) {
     const eveningNote =
@@ -224,13 +302,24 @@ export function getWahyuScheduleInfo(
       };
     }
 
+    if (plantingSeason) {
+      return {
+        phase: activeScene === 'FARM' ? 'AREA0_PLOT_CARE' : 'TO_AREA0_PLOT',
+        isForestDay: false,
+        activeOutdoors: true,
+        locationLabel: `Area 0 · Merawat Lahan 12×5 Padi & Kangkung (12.00–16.00)`,
+        scheduleSummary,
+        greeting: `Halo, ${name}! Karena sekarang musim basah, aku naik ke sisi bawah kanan sungai ${farm} untuk merawat petak 12×5 Padi Sawah dan Kangkung. Nanti saat Mareng dan Kemarau datang, lahan kuistirahatkan supaya bisa fokus penuh di tambak.`,
+      };
+    }
+
     return {
       phase: 'AFTERNOON_PATROL',
       isForestDay: false,
       activeOutdoors: true,
-      locationLabel: 'Tambak & Pesisir Area 3A · Patroli Siang (12.00–16.00)',
+      locationLabel: 'Tambak & Pesisir Area 3A · Fokus Tambak Siang (12.00–16.00)',
       scheduleSummary,
-      greeting: `Siang, ${name}! Jauh-jauh mampir dari ${farm}? Hari ini aku berkeliling penuh di tanggul tambak dan garis pantai selatan memantau pasang siang.`,
+      greeting: `Siang, ${name}! Di musim ${season === 'MARENG' ? 'Mareng' : 'Kemarau'} ini petak 12×5 di ${farm} sedang kuistirahatkan, jadi aku bisa fokus penuh merawat tambak ikan, udang, dan lobster di Area 3A.`,
     };
   }
 
@@ -351,6 +440,54 @@ export function syncWahyuRuntimeToTime(
   }
 
   if (timeMinutes < WAHYU_TIME_EVENING_START) {
+    const plantingSeason = isWahyuArea0PlantingSeason(season);
+    if (!forestDay && plantingSeason) {
+      // Wet season afternoon (12:00..16:00): walk up from AREA_3A to tend 12x5 plot in Area 0 FARM
+      if (timeMinutes < 738) {
+        const frac = (timeMinutes - WAHYU_TIME_AFTERNOON_START) / 18;
+        const pt = sampleRoutePoint(
+          [
+            { x: 65.5, y: 12.0 },
+            { x: 65.5, y: 1.2 },
+          ],
+          frac
+        );
+        wr.phase = 'TO_AREA0_PLOT';
+        wr.scene = 'AREA_3A';
+        const safePt = findNearestWalkableTile('AREA_3A', pt.x, pt.y, worldObjects, 3, true);
+        wr.x = safePt ? safePt.tx + 0.5 : pt.x;
+        wr.y = safePt ? safePt.ty + 0.5 : pt.y;
+        wr.facingDir = pt.face;
+        return;
+      }
+      if (timeMinutes < 942) {
+        wr.phase = 'AREA0_PLOT_CARE';
+        wr.scene = 'FARM';
+        const wp = AREA0_PLOT_WAYPOINTS[0];
+        const safe = findNearestWalkableTile('FARM', wp.x, wp.y, worldObjects, 3, true);
+        wr.x = safe ? safe.tx + 0.5 : wp.x;
+        wr.y = safe ? safe.ty + 0.5 : wp.y;
+        wr.facingDir = wp.face;
+        wr.patrolIdx = 1;
+        return;
+      }
+      const frac = (timeMinutes - 942) / 18;
+      const pt = sampleRoutePoint(
+        [
+          { x: 65.5, y: 1.5 },
+          { x: 65.5, y: 8.5 },
+        ],
+        frac
+      );
+      wr.phase = 'RETURN_FROM_AREA0_PLOT';
+      wr.scene = 'AREA_3A';
+      const safePt = findNearestWalkableTile('AREA_3A', pt.x, pt.y, worldObjects, 3, true);
+      wr.x = safePt ? safePt.tx + 0.5 : pt.x;
+      wr.y = safePt ? safePt.ty + 0.5 : pt.y;
+      wr.facingDir = 'DOWN';
+      return;
+    }
+
     if (!forestDay) {
       wr.phase = 'AFTERNOON_PATROL';
       wr.scene = 'AREA_3A';
@@ -525,7 +662,7 @@ export function stepWahyuRuntime(
   const moveToward = (target: { x: number; y: number }, speedTiles: number): boolean =>
     stepNpcTowardTarget(wr.scene, 'wahyu', wr, target, speedTiles, worldDt, worldObjects, colliders, {
       arriveDist: 0.16,
-      walkCycleFactor: 2.4,
+      walkCycleFactor: 6.2,
     });
 
   const runPatrolList = (list: PatrolWaypoint[], speedTiles: number) => {
@@ -576,8 +713,67 @@ export function stepWahyuRuntime(
     return;
   }
 
-  // Phase 3: 12:00..16:00 Occasional Forest trip OR afternoon tambak/beach patrol
+  // Phase 3: 12:00..16:00 Seasonal Area 0 12x5 plot care (Labuh & Penghujan), Forest trip (every 3 days), or Tambak focus (Mareng & Kemarau)
   if (timeMinutes < WAHYU_TIME_EVENING_START) {
+    const plantingSeason = isWahyuArea0PlantingSeason(season);
+    if (!forestDay && plantingSeason) {
+      // 12:00..15:38 (720..938) head to Area 0 & tend 12x5 Padi & Kangkung plot
+      if (timeMinutes < 938) {
+        if (wr.scene === 'AREA_3A') {
+          wr.phase = 'TO_AREA0_PLOT';
+          const arrivedNorth = moveToward({ x: 65.5, y: 0.75 }, 2.9);
+          if (arrivedNorth || timeMinutes >= 740) {
+            wr.scene = 'FARM';
+            wr.phase = 'AREA0_PLOT_CARE';
+            wr.x = 15.0;
+            wr.y = 40.2;
+            wr.facingDir = 'UP';
+            wr.path = [];
+            wr.pauseTimer = 0;
+            wr.patrolIdx = 0;
+          }
+          return;
+        }
+        if (wr.scene !== 'FARM') {
+          syncWahyuRuntimeToTime(wr, year, season, dayInSeason, timeMinutes, worldObjects);
+          return;
+        }
+        if (wr.phase !== 'AREA0_PLOT_CARE') {
+          wr.phase = 'AREA0_PLOT_CARE';
+          wr.path = [];
+          wr.pauseTimer = 0;
+          wr.patrolIdx = 0;
+        }
+        runPatrolList(AREA0_PLOT_WAYPOINTS, 2.15);
+        return;
+      }
+
+      // 15:38..16:00 (938..960) return south across bridge & stairs back to AREA_3A
+      wr.phase = 'RETURN_FROM_AREA0_PLOT';
+      wr.pauseTimer = 0;
+      if (wr.scene === 'FARM') {
+        const arrivedSouth = moveToward({ x: 15.0, y: 40.9 }, 3.15);
+        if (arrivedSouth || timeMinutes >= 952) {
+          wr.scene = 'AREA_3A';
+          wr.x = 65.5;
+          wr.y = 1.5;
+          wr.facingDir = 'DOWN';
+          wr.path = [];
+        }
+        return;
+      }
+      if (wr.scene === 'AREA_3A') {
+        const arrivedDike = moveToward({ x: 65.5, y: 8.5 }, 2.65);
+        if (arrivedDike) {
+          wr.isMoving = false;
+          wr.facingDir = 'RIGHT';
+        }
+        return;
+      }
+      syncWahyuRuntimeToTime(wr, year, season, dayInSeason, timeMinutes, worldObjects);
+      return;
+    }
+
     if (!forestDay) {
       if (wr.phase !== 'AFTERNOON_PATROL') {
         wr.phase = 'AFTERNOON_PATROL';
@@ -1419,7 +1615,10 @@ function drawFrontBackWahyu(
   let bodyDropY = 0;
   let torsoSway = idleBreath * 0.005;
 
-  if (params.isMoving) {
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+
+  if (isWalkingActive) {
     const c = Math.cos(phase);
     const s = Math.sin(phase);
     leftLift = Math.pow(Math.max(0, c), 0.75);
@@ -1437,7 +1636,7 @@ function drawFrontBackWahyu(
   const rightArmInFront = isUp ? rightArmFwd < 0 : rightArmFwd >= 0;
 
   const getArmTransform = (fwd: number, sideSign: number) => {
-    if (!params.isMoving) {
+    if (!isWalkingActive) {
       return {
         rot: sideSign * idleBreath * 0.012,
         offsetX: 0,
@@ -1626,7 +1825,10 @@ function drawSideSpriteWahyu(
   let torsoLean = idleBreath * 0.008;
   let bodyBobY = -idleBreath * 0.35;
 
-  if (params.isMoving) {
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+
+  if (isWalkingActive) {
     const s = Math.sin(phase);
     const c = Math.cos(phase);
     frontLegRel = s * 0.25;
@@ -1646,7 +1848,7 @@ function drawSideSpriteWahyu(
   ctx.translate(0, groundFixY + bodyBobY);
 
   // Back leg & front leg scissoring cleanly around upright stance
-  if (params.isMoving) {
+  if (isWalkingActive) {
     const frontInFront = Math.sin(phase) >= -0.2;
     if (frontInFront) {
       drawRigPart(ctx, rig.backLeg, drawW, drawH, rig.hipX, rig.hipY, dirSign * backLegRel);
@@ -1711,9 +1913,11 @@ export function drawWahyuCharacter(ctx: CanvasRenderingContext2D, params: WahyuD
   const py = params.y * TILE_SIZE;
   const drawH = WAHYU_TARGET_HEIGHT;
 
-  const phase = params.isMoving ? params.walkCycle * 1.8375 : 0;
-  const stride = params.isMoving ? Math.sin(phase) : 0;
-  const idleBreath = !params.isMoving ? Math.sin(params.elapsedTime * 2.15) : 0;
+  const phase = params.walkCycle;
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+  const stride = isWalkingActive ? Math.sin(phase) : 0;
+  const idleBreath = !isWalkingActive ? Math.sin(params.elapsedTime * 2.15) : 0;
   const blinkMod = (params.elapsedTime + 0.9) % 4.1;
   const isBlinking = blinkMod > 3.96;
 
@@ -1724,8 +1928,8 @@ export function drawWahyuCharacter(ctx: CanvasRenderingContext2D, params: WahyuD
 
   // Ground contact shadow matched 1:1 to Player / Vidia / Nidya
   const shadowY = 1.2;
-  const shadowShiftX = params.isMoving && !isSide ? Math.cos(phase) * 1.1 : 0;
-  const strideStretch = params.isMoving ? Math.abs(stride) * (isSide ? 4.0 : 1.0) : 0;
+  const shadowShiftX = isWalkingActive && !isSide ? Math.cos(phase) * 1.1 : 0;
+  const strideStretch = isWalkingActive ? Math.abs(stride) * (isSide ? 4.0 : 1.0) : 0;
   const shadowRx = (isSide ? 14.5 : 16.0) + strideStretch;
   const shadowRy = 5.4;
   const shadowGrad = ctx.createRadialGradient(shadowShiftX, shadowY, 2.2, shadowShiftX, shadowY, shadowRx + 2);

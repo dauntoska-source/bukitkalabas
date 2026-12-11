@@ -83,7 +83,7 @@ const MAP_AREAS: AreaNodeMeta[] = [
     fullTitle: 'Area 1A · Alun-Alun Desa',
     elevationLevel: 2,
     elevationText: 'Tingkat +2 (Di atas Area 0 & 4B, di bawah 1D)',
-    subtitle: 'Alun-alun luas (diperluas 1,5×) dengan Balai Desa, Swalayan Desa, KBT2 & Vending Machine TMD, serta Arcade AVG; menerima aliran sungai dari Area 1D menuju Area 2A dan terowongan irigasi ke Area 0.',
+    subtitle: 'Alun-alun luas (diperluas 1,5×) dengan Rumah Kosong 01 di sisi barat, Balai Desa, Swalayan Desa, KBT2 & Vending Machine TMD, serta Arcade AVG; menerima aliran sungai dari Area 1D menuju Area 2A dan terowongan irigasi ke Area 0.',
     connections: 'Utara → Area 1B · Barat (Tangga Turun) → AREA 4B · Timur (Tangga Naik) → Area 1D · Selatan (Tangga Turun) → Area 0',
     x: 244,
     y: 144,
@@ -131,7 +131,7 @@ const MAP_AREAS: AreaNodeMeta[] = [
     fullTitle: 'Area 0 · Kebun Kita & Rumah',
     elevationLevel: 1,
     elevationText: 'Tingkat +1 (Di atas 3A & 4A, di bawah 1A & 2A)',
-    subtitle: 'Kebun utama yang diperluas 1,5×, menerima saluran irigasi dari terowongan Area 1A (utara) dan air terjun hutan Area 2A (timur), lalu mengalir ke selatan ke AREA 3A.',
+    subtitle: 'Kebun utama yang diperluas 1,5× dengan saluran irigasi dari Area 1A & 2A menuju AREA 3A, serta lahan 12×5 petak milik Pak Wahyu di sisi bawah-kanan sungai (aktif musim Labuh & Penghujan).',
     connections: 'Utara (Tangga Naik) → Area 1A · Timur (Tangga Naik) → Area 2A · Selatan (Tangga Turun) → AREA 3A',
     x: 244,
     y: 244,
@@ -147,7 +147,7 @@ const MAP_AREAS: AreaNodeMeta[] = [
     fullTitle: 'Area 2A · Hutan & Sungai',
     elevationLevel: 2,
     elevationText: 'Tingkat +2 (Lebih tinggi dari Area 0, di bawah 2B)',
-    subtitle: 'Hutan dataran tinggi yang dilalui sungai dari timur Area 1A dan menerjunkan air terjun barat langsung ke laguna kebun Area 0.',
+    subtitle: 'Hutan dataran tinggi yang dilalui sungai dari timur Area 1A serta pelataran selatan tempat Rumah Pak Wandi bersama kebun 6×6 Tembakau Lokal & Kopi Arabika.',
     connections: 'Barat (Tangga Turun) → Area 0 · Timur (Tangga Naik) → Area 2B',
     x: 344,
     y: 244,
@@ -163,7 +163,7 @@ const MAP_AREAS: AreaNodeMeta[] = [
     fullTitle: 'Area 2B · Tebing & Bukit Batu',
     elevationLevel: 3,
     elevationText: 'Tingkat +3 (Lebih tinggi dari Area 2A)',
-    subtitle: 'Ngarai tebing batu tinggi (diperluas 1,5×) dengan dinding granit di sisi barat menghadap Area 2A dan bukit selatan yang terbelah menuju Area 3B.',
+    subtitle: 'Ngarai tebing batu tinggi (diperluas 1,5×) dengan dinding granit di sisi barat menghadap Area 2A, pelataran taman asri Rumah Blok Barat (kediaman Maharani CS & Riana GM) sebelum Halte KBT1, dan celah selatan menuju Area 3B.',
     connections: 'Barat (Tangga Turun) → Area 2A · Selatan (Bukit Terbelah) → Area 3B',
     x: 444,
     y: 244,
@@ -479,7 +479,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     {/* Custom Topographic Features Inside Areas */}
                     {area.id === 'AREA_1A' && (
                       <g pointerEvents="none">
-                        {/* Scaled 2px/tile (84x42 -> 168x84): Alun-Alun, Balai Desa, Swalayan Desa, Vending Machine, Arcade AVG */}
+                        {/* Scaled 2px/tile (84x42 -> 168x84): Rumah Kosong 01 (tx:6..12, ty:7..10), Alun-Alun, Balai Desa, Swalayan Desa, Vending Machine, Arcade AVG */}
+                        <rect x={area.x + 12} y={area.y + 14} width="14" height="8" rx="1.2" fill="#EFE69C" stroke="#A84A2E" strokeWidth="0.7" opacity="0.88" />
                         <rect x={area.x + 44} y={area.y + 24} width="24" height="24" rx="2" fill="#4ADE80" opacity="0.28" stroke="#E7E0D3" strokeWidth="0.9" />
                         <rect x={area.x + 50} y={area.y + 10} width="12" height="8" rx="1.2" fill="#EA580C" opacity="0.78" />
                         {/* Swalayan Desa (tx: 35..45, ty: 7..10) */}
@@ -694,6 +695,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                         <line x1={area.x + 59} y1={area.y + 42} x2={area.x + 82} y2={area.y + 42} stroke="#D6C6A8" strokeWidth="2.4" opacity="0.5" />
                         {/* Simple wooden bridge on garden road */}
                         <rect x={area.x + 33} y={area.y + 26.5} width="6" height="5" rx="0.8" fill="#B45309" stroke="#FEF3C7" strokeWidth="0.5" />
+                        {/* South stream footbridge & Pak Wahyu's 12x5 seasonal plot (bottom-right east of stream) */}
+                        <rect x={area.x + 38} y={area.y + 71.5} width="6" height="4" rx="0.6" fill="#B45309" stroke="#FEF3C7" strokeWidth="0.45" />
+                        <rect x={area.x + 49} y={area.y + 68} width="24" height="9" rx="1.2" fill="#5C3A21" stroke="#38BDF8" strokeWidth="0.7" />
                         {/* Elevated south bluff lip */}
                         <rect x={area.x + 2} y={area.y + area.h - 7} width={area.w - 4} height="5" rx="1" fill="#475569" opacity="0.85" />
                       </g>
@@ -704,13 +708,18 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                         {/* Western woodland embankment rim overlooking Area 0 */}
                         <rect x={area.x + 2} y={area.y + 2} width="4.5" height={area.h - 4} rx="1" fill="#6B4E31" opacity="0.88" />
                         <path
-                          d={`M ${area.x + 44.5} ${area.y + 2} C ${area.x + 68} ${area.y + 28}, ${area.x + 64} ${area.y + 62}, ${area.x + 2} ${area.y + 69}`}
+                          d={`M ${area.x + 44.5} ${area.y + 2} C ${area.x + 68} ${area.y + 28}, ${area.x + 64} ${area.y + 52}, ${area.x + 2} ${area.y + 57}`}
                           fill="none"
                           stroke="#0EA5E9"
-                          strokeWidth="4.8"
+                          strokeWidth="4.2"
                           opacity="0.72"
                         />
-                        <rect x={area.x + 62} y={area.y + 39.5} width="6" height="5" rx="0.8" fill="#B45309" stroke="#FEF3C7" strokeWidth="0.5" />
+                        <rect x={area.x + 62} y={area.y + 37} width="6" height="5" rx="0.8" fill="#B45309" stroke="#FEF3C7" strokeWidth="0.5" />
+                        {/* Southern bridge & Pak Wandi green homestead + twin 6x6 plots */}
+                        <rect x={area.x + 37} y={area.y + 53} width="5" height="6" rx="0.8" fill="#B45309" stroke="#FEF3C7" strokeWidth="0.4" />
+                        <rect x={area.x + 17} y={area.y + 64} width="11" height="11" rx="1.2" fill="#5C3A21" stroke="#84CC16" strokeWidth="0.7" />
+                        <rect x={area.x + 31} y={area.y + 65} width="18" height="10" rx="1.5" fill="#9A3412" stroke="#A7F3D0" strokeWidth="0.7" />
+                        <rect x={area.x + 52} y={area.y + 64} width="11" height="11" rx="1.2" fill="#5C3A21" stroke="#F87171" strokeWidth="0.7" />
                       </g>
                     )}
 
@@ -718,6 +727,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                       <g pointerEvents="none">
                         {/* Western granite cliff escarpment overlooking Area 2A */}
                         <rect x={area.x + 2} y={area.y + 2} width="5" height={area.h - 4} rx="1" fill="#64748B" opacity="0.88" />
+                        {/* Western entry path toward Rumah Blok Barat courtyard & KBT1 */}
+                        <line x1={area.x + 2} y1={area.y + 42} x2={area.x + 30} y2={area.y + 42} stroke="#D6C6A8" strokeWidth="2.8" opacity="0.58" />
+                        {/* Lush green garden oasis & Rumah Blok Barat before KBT1 */}
+                        <ellipse cx={area.x + 16} cy={area.y + 29} rx="11" ry="10" fill="#22C55E" opacity="0.55" />
+                        <rect x={area.x + 9} y={area.y + 23} width="13" height="7" rx="1.2" fill="#7DD3FC" stroke="#B85232" strokeWidth="0.8" />
+                        <circle cx={area.x + 9} cy={area.y + 34} r="1.4" fill="#F43F5E" />
+                        <circle cx={area.x + 21} cy={area.y + 34} r="1.4" fill="#FBBF24" />
+                        <circle cx={area.x + 12} cy={area.y + 47} r="1.4" fill="#A855F7" />
                         {/* South cliff shoulders split open at center for Area 3B pass */}
                         <rect x={area.x + 8} y={area.y + area.h - 5.5} width="26" height="4" rx="1" fill="#475569" opacity="0.9" />
                         <rect x={area.x + 50} y={area.y + area.h - 5.5} width="32" height="4" rx="1" fill="#475569" opacity="0.9" />

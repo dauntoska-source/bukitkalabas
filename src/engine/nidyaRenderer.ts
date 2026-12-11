@@ -684,7 +684,7 @@ export function stepNidyaRuntime(
   const moveToward = (target: { x: number; y: number }, speedTiles: number): boolean =>
     stepNpcTowardTarget('AREA_1A' === nr.scene ? 'AREA_1A' : nr.scene, 'nidya', nr, target, speedTiles, worldDt, worldObjects, nidyaColliders, {
       arriveDist: 0.16,
-      walkCycleFactor: 2.45,
+      walkCycleFactor: 6.2,
     });
 
   // Phase 1: 16:00..16:30 Waiting at Lab PT TMD courtyard
@@ -1732,7 +1732,10 @@ function drawFrontBackNidya(
   let bodyDropY = 0;
   let torsoSway = idleBreath * 0.005;
 
-  if (params.isMoving) {
+  const isSettling = !params.isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = params.isMoving || isSettling;
+
+  if (isWalkingActive) {
     const c = Math.cos(phase);
     const s = Math.sin(phase);
     leftLift = Math.pow(Math.max(0, c), 0.75);
@@ -1750,7 +1753,7 @@ function drawFrontBackNidya(
   const rightArmInFront = isUp ? rightArmFwd < 0 : rightArmFwd >= 0;
 
   const getArmTransform = (fwd: number, sideSign: number) => {
-    if (!params.isMoving) {
+    if (!isWalkingActive) {
       return {
         rot: sideSign * idleBreath * 0.012,
         offsetX: 0,

@@ -955,6 +955,136 @@ export function drawSoilBed(
   }
 }
 
+function drawSpecialtyEstateCrop(
+  ctx: CanvasRenderingContext2D,
+  plot: PlotState,
+  cropId: 'tembakau_lokal' | 'kopi_arabika',
+  cx: number,
+  cy: number,
+  sway: number
+) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (cropId === 'tembakau_lokal') {
+    if (plot.growthProgress <= 0) {
+      drawSeedStage(ctx, 'kacang_tanah', cx, cy, plot.watered);
+      ctx.restore();
+      return;
+    }
+    if (plot.growthProgress <= 4) {
+      drawSproutStage(ctx, 'tembakau_lokal', cx, cy, sway, '#A3E635', '#4D7C0F');
+      ctx.restore();
+      return;
+    }
+
+    const isMature = Boolean(plot.readyToHarvest);
+    const leafScale = isMature ? 1 : 0.78;
+    // Broad lush local tobacco leaves radiating in tiers around upright stem
+    drawPlantGroundShadow(ctx, cx, cy + 10, 15.5 * leafScale, 5.8 * leafScale);
+
+    // Lower spreading broad leaves
+    drawLeaf(ctx, cx - 2, cy + 5, 16.5 * leafScale, 6.2 * leafScale, 2.55 + sway * 0.04, '#65A30D', '#BEF264');
+    drawLeaf(ctx, cx + 2, cy + 5, 16.5 * leafScale, 6.2 * leafScale, 0.58 + sway * 0.04, '#4D7C0F', '#A3E635');
+    drawLeaf(ctx, cx - 1, cy + 2, 15.0 * leafScale, 5.6 * leafScale, -2.75 + sway * 0.05, '#4D7C0F', '#84CC16');
+    drawLeaf(ctx, cx + 1, cy + 2, 15.0 * leafScale, 5.6 * leafScale, -0.36 + sway * 0.05, '#65A30D', '#BEF264');
+
+    // Sturdy central stalk
+    ctx.strokeStyle = '#3F6212';
+    ctx.lineWidth = isMature ? 3.2 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 9);
+    ctx.quadraticCurveTo(cx + sway * 0.4, cy - 3 * leafScale, cx + sway * 0.9, cy - 16 * leafScale);
+    ctx.stroke();
+
+    if (isMature) {
+      // Mid-upper lush leaves
+      drawLeaf(ctx, cx + sway * 0.35, cy - 3, 13.5, 5.0, -2.42 + sway * 0.06, '#65A30D', '#D9F99D');
+      drawLeaf(ctx, cx + sway * 0.35, cy - 3, 13.5, 5.0, -0.72 + sway * 0.06, '#84CC16', '#ECFCCB');
+      drawLeaf(ctx, cx + sway * 0.55, cy - 9, 10.5, 3.9, -2.08 + sway * 0.07, '#84CC16', '#ECFCCB');
+      drawLeaf(ctx, cx + sway * 0.55, cy - 9, 10.5, 3.9, -1.04 + sway * 0.07, '#65A30D', '#D9F99D');
+
+      // Delicate pale-rose / ivory tobacco blossom crown signaling Day 12 harvest maturity
+      const topX = cx + sway * 0.92;
+      const topY = cy - 16.5;
+      for (const [bx, by, col] of [
+        [-3.2, -1.2, '#FBCFE8'],
+        [3.0, -1.0, '#FCE7F3'],
+        [0, -3.5, '#FDF2F8'],
+      ] as const) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(topX + bx, topY + by, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else {
+    // Arabica coffee shrub: perennial evergreen tree all year; cherries ripen ruby-red every 2 days in LABUH
+    const isRipeLabuh = Boolean(plot.readyToHarvest);
+    const isBuddingLabuh = !isRipeLabuh && plot.growthProgress >= 8;
+
+    drawPlantGroundShadow(ctx, cx, cy + 10, 15.0, 5.5);
+
+    // Woody dark-brown lower trunk & forked branches
+    ctx.strokeStyle = '#573B26';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 9);
+    ctx.lineTo(cx + sway * 0.25, cy - 4);
+    ctx.moveTo(cx + sway * 0.2, cy + 1);
+    ctx.lineTo(cx - 7 + sway * 0.45, cy - 9);
+    ctx.moveTo(cx + sway * 0.2, cy + 1);
+    ctx.lineTo(cx + 7 + sway * 0.45, cy - 9);
+    ctx.stroke();
+
+    // Glossy deep-emerald coffee foliage clusters
+    drawLeaf(ctx, cx - 3, cy + 2, 13.5, 4.6, 2.75 + sway * 0.04, '#14532D', '#22C55E');
+    drawLeaf(ctx, cx + 3, cy + 2, 13.5, 4.6, 0.4 + sway * 0.04, '#166534', '#4ADE80');
+    drawLeaf(ctx, cx - 2 + sway * 0.35, cy - 4, 13.0, 4.4, -2.55 + sway * 0.05, '#15803D', '#4ADE80');
+    drawLeaf(ctx, cx + 2 + sway * 0.35, cy - 4, 13.0, 4.4, -0.58 + sway * 0.05, '#166534', '#86EFAC');
+    drawLeaf(ctx, cx + sway * 0.55, cy - 9, 11.2, 4.0, -2.1 + sway * 0.06, '#15803D', '#86EFAC');
+    drawLeaf(ctx, cx + sway * 0.55, cy - 9, 11.2, 4.0, -1.0 + sway * 0.06, '#14532D', '#4ADE80');
+
+    if (isRipeLabuh || isBuddingLabuh) {
+      const cherryFill = isRipeLabuh ? '#B91C1C' : '#65A30D';
+      const cherryHi = isRipeLabuh ? '#FCA5A5' : '#D9F99D';
+      for (const [fx, fy] of [
+        [-6.5, -2.5],
+        [-4.2, -7.8],
+        [0.5, -11.5],
+        [5.8, -6.5],
+        [7.2, -1.5],
+        [1.2, -4.0],
+      ] as const) {
+        const pxC = cx + fx + sway * 0.45;
+        const pyC = cy + fy;
+        ctx.fillStyle = cherryFill;
+        ctx.beginPath();
+        ctx.arc(pxC, pyC, isRipeLabuh ? 2.7 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = cherryHi;
+        ctx.beginPath();
+        ctx.arc(pxC - 0.8, pyC - 0.8, 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Tiny jasmine-like white Arabica coffee blossoms (perennial blooming)
+    for (const [wx, wy] of [
+      [-2.5, -12.0],
+      [4.2, -10.2],
+    ] as const) {
+      ctx.fillStyle = '#FEFCE8';
+      ctx.beginPath();
+      ctx.arc(cx + wx + sway * 0.6, cy + wy, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
 export function drawCropFoliage(
   ctx: CanvasRenderingContext2D,
   plot: PlotState,
@@ -963,13 +1093,18 @@ export function drawCropFoliage(
   elapsedTime: number
 ) {
   if (!plot.tilled || !plot.cropId) return;
-  const crop = CROPS[plot.cropId];
-  if (!crop) return;
-
   const s = TILE_SIZE;
   const cx = px + s / 2;
   const cy = py + s / 2 + 2;
   const sway = getWindForce(cx, cy, elapsedTime);
+
+  if (plot.cropId === 'tembakau_lokal' || plot.cropId === 'kopi_arabika') {
+    drawSpecialtyEstateCrop(ctx, plot, plot.cropId, cx, cy, sway);
+    return;
+  }
+
+  const crop = CROPS[plot.cropId];
+  if (!crop) return;
 
   ctx.save();
   ctx.lineJoin = 'round';
@@ -1872,6 +2007,129 @@ export function drawOrnamentalBuildingGrass(
       ctx.arc(fx, fy, 0.95 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Full-canopy permanent shade tree (Pohon Teduh) for curated courtyard groves.
+ */
+export function drawGardenShadeTree(
+  ctx: CanvasRenderingContext2D,
+  wx: number,
+  wy: number,
+  scale: number,
+  elapsedTime: number
+) {
+  const sway = getWindForce(wx, wy, elapsedTime);
+  const jatiSprite = getCachedJatiTreeSprite();
+  if (jatiSprite) {
+    drawTreeSpriteWithShadow(ctx, jatiSprite, wx, wy, 168 * scale, sway, scale);
+    return;
+  }
+  void preloadJatiTreeSprite();
+
+  // Lightweight fallback shade canopy while tree sprite decodes
+  ctx.save();
+  ctx.translate(wx, wy);
+  drawPlantGroundShadow(ctx, 0, 2, 34 * scale, 12 * scale);
+  ctx.fillStyle = '#5C3A21';
+  ctx.fillRect(-5 * scale, -44 * scale, 10 * scale, 46 * scale);
+  ctx.fillStyle = '#14532D';
+  ctx.beginPath();
+  ctx.ellipse(sway * 0.4, -68 * scale, 34 * scale, 26 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#16A34A';
+  ctx.beginPath();
+  ctx.ellipse(-4 * scale + sway * 0.5, -75 * scale, 25 * scale, 19 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Multi-bloom ornamental garden flower bed cluster (marigold, rose hibiscus, hydrangea, jasmine)
+ * with glossy dark leaf base and gentle wind sway.
+ */
+export function drawOrnamentalFlowerCluster(
+  ctx: CanvasRenderingContext2D,
+  wx: number,
+  wy: number,
+  scale: number,
+  variant: 0 | 1 | 2 | 3,
+  elapsedTime: number
+) {
+  const sway = getWindForce(wx, wy, elapsedTime) * 0.85;
+  ctx.save();
+  ctx.translate(wx, wy);
+
+  drawPlantGroundShadow(ctx, 0, 1.8 * scale, 14.5 * scale, 5.0 * scale);
+
+  // Dark soil mulched planter base & glossy leaf rosette
+  ctx.fillStyle = 'rgba(20, 83, 45, 0.85)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 11.2 * scale, 4.2 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const leafAngles = [-2.55, -2.0, -1.55, -1.1, -0.55];
+  for (let i = 0; i < leafAngles.length; i++) {
+    const a = leafAngles[i];
+    drawLeaf(
+      ctx,
+      Math.cos(a) * 3.5 * scale,
+      -2.2 * scale,
+      10.5 * scale,
+      3.5 * scale,
+      a + sway * 0.02,
+      i % 2 === 0 ? '#15803D' : '#16A34A',
+      '#4ADE80'
+    );
+  }
+
+  const palettes: Record<0 | 1 | 2 | 3, { petal: string; petalHi: string; center: string }> = {
+    0: { petal: '#F59E0B', petalHi: '#FDE047', center: '#92400E' }, // Marigold emas
+    1: { petal: '#E11D48', petalHi: '#FDA4AF', center: '#FEF08A' }, // Kembang sepatu / mawar merah jambu
+    2: { petal: '#7C3AED', petalHi: '#DDD6FE', center: '#FEF3C7' }, // Hortensia ungu lembut
+    3: { petal: '#E2E8F0', petalHi: '#FFFFFF', center: '#FBBF24' }, // Melati putih cerah
+  };
+  const pal = palettes[variant];
+
+  const blooms: [number, number, number][] = [
+    [-6.2, -9.2, 0.85],
+    [6.4, -8.8, 0.85],
+    [-2.4, -14.5, 0.96],
+    [3.2, -13.4, 0.92],
+    [0.2, -7.8, 0.88],
+  ];
+
+  for (let bIdx = 0; bIdx < blooms.length; bIdx++) {
+    const [bx, by, bScale] = blooms[bIdx];
+    const gust = sway * (0.55 + (bIdx % 3) * 0.14);
+    const fx = bx * scale + gust;
+    const fy = by * scale;
+
+    // Green stem
+    ctx.strokeStyle = '#15803D';
+    ctx.lineWidth = 1.4 * scale;
+    ctx.beginPath();
+    ctx.moveTo(bx * 0.45 * scale, -1 * scale);
+    ctx.quadraticCurveTo(fx * 0.7, fy * 0.55, fx, fy);
+    ctx.stroke();
+
+    // 5-petal blossom
+    const petalR = 2.55 * scale * bScale;
+    const petalDist = 2.4 * scale * bScale;
+    for (let p = 0; p < 5; p++) {
+      const ang = (p * Math.PI * 2) / 5 - Math.PI / 2 + bIdx * 0.35;
+      ctx.fillStyle = p % 2 === 0 ? pal.petal : pal.petalHi;
+      ctx.beginPath();
+      ctx.arc(fx + Math.cos(ang) * petalDist, fy + Math.sin(ang) * petalDist * 0.82, petalR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = pal.center;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 1.5 * scale * bScale, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();

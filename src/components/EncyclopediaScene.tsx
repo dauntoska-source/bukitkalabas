@@ -41,8 +41,18 @@ import {
   getPlayerLevel,
   getPlayerLevelSpec,
 } from '../data/cropsAndItems';
+import {
+  getCachedPakWandiPortraitUrl,
+  preloadPakWandiAssets,
+} from '../engine/pakWandiRenderer';
+import {
+  getCachedMaharaniPortraitUrl,
+  getCachedRianaPortraitUrl,
+  preloadMaharaniRianaAssets,
+} from '../engine/maharaniRianaRenderer';
 import type { RobotCareMode, SoldAssetsState } from '../types/game';
 import { ItemIcon } from './ItemIcon';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface EncyclopediaSceneProps {
   playerName: string;
@@ -56,6 +66,7 @@ interface EncyclopediaSceneProps {
   expandedFarmBuilt?: boolean;
   soldAssets?: SoldAssetsState;
   initialSelectedId?: string;
+  npcRelationships?: Record<string, number>;
   onBackToPause: () => void;
   onResumeGame: () => void;
 }
@@ -106,7 +117,9 @@ const CustomIllustration: React.FC<{
     | 'LAHAN_KEMBAR_4B'
     | 'GUA_LEMBAH_4A'
     | 'RUMPUT_LIAR'
-    | 'RANTING_KAYU';
+    | 'RANTING_KAYU'
+    | 'TEMBAKAU_LOKAL'
+    | 'KOPI_ARABIKA';
   size?: 'sm' | 'lg';
 }> = ({ kind, size = 'sm' }) => {
   const iconCls = size === 'lg' ? 'w-20 h-20' : 'w-11 h-11';
@@ -212,8 +225,46 @@ const CustomIllustration: React.FC<{
           <circle cx="22" cy="17" r="3" fill="#22C55E" />
         </svg>
       );
+    case 'TEMBAKAU_LOKAL':
+      return (
+        <svg viewBox="0 0 64 64" className={iconCls} aria-hidden="true">
+          <rect width="64" height="64" rx="12" fill="#182716" />
+          <ellipse cx="32" cy="51" rx="18" ry="5" fill="#422006" />
+          <path d="M32 50 V18" stroke="#3F6212" strokeWidth="3.2" strokeLinecap="round" />
+          <ellipse cx="21" cy="39" rx="11" ry="5" transform="rotate(-22 21 39)" fill="#65A30D" />
+          <ellipse cx="43" cy="39" rx="11" ry="5" transform="rotate(22 43 39)" fill="#4D7C0F" />
+          <ellipse cx="23" cy="29" rx="9" ry="4.4" transform="rotate(-28 23 29)" fill="#84CC16" />
+          <ellipse cx="41" cy="29" rx="9" ry="4.4" transform="rotate(28 41 29)" fill="#65A30D" />
+          <circle cx="29" cy="15" r="2.6" fill="#FBCFE8" />
+          <circle cx="35" cy="15" r="2.6" fill="#FCE7F3" />
+          <circle cx="32" cy="12" r="2.8" fill="#FDF2F8" />
+        </svg>
+      );
+    case 'KOPI_ARABIKA':
+      return (
+        <svg viewBox="0 0 64 64" className={iconCls} aria-hidden="true">
+          <rect width="64" height="64" rx="12" fill="#15231D" />
+          <ellipse cx="32" cy="51" rx="17" ry="5" fill="#422006" />
+          <path d="M32 50 V28 M32 38 L22 24 M32 36 L42 23" stroke="#573B26" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="24" cy="29" r="9" fill="#14532D" />
+          <circle cx="40" cy="29" r="9" fill="#166534" />
+          <circle cx="32" cy="22" r="10" fill="#15803D" />
+          <circle cx="24" cy="28" r="3" fill="#DC2626" />
+          <circle cx="37" cy="26" r="3" fill="#B91C1C" />
+          <circle cx="31" cy="18" r="2.8" fill="#DC2626" />
+          <circle cx="41" cy="32" r="2.8" fill="#B91C1C" />
+          <circle cx="28" cy="23" r="1.8" fill="#FEFCE8" />
+        </svg>
+      );
   }
 };
+
+function resolveInitialEncyclopediaSection(id: string): EncyclopediaSectionId {
+  if (ENCYCLOPEDIA_ASSETS.some((a) => a.id === id)) return 'ASET_WARGA';
+  if (ENCYCLOPEDIA_WILD_PLANTS.some((w) => w.id === id)) return 'ITEM_BERBURU';
+  if (PERTANIAN_ENTRIES.some((p) => p.id === id)) return 'PERTANIAN';
+  return 'WARGA';
+}
 
 export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
   playerName,
@@ -227,10 +278,13 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
   expandedFarmBuilt = false,
   soldAssets,
   initialSelectedId = 'player',
+  npcRelationships,
   onBackToPause,
   onResumeGame,
 }) => {
-  const [activeSection, setActiveSection] = useState<EncyclopediaSectionId>('WARGA');
+  const [activeSection, setActiveSection] = useState<EncyclopediaSectionId>(() =>
+    resolveInitialEncyclopediaSection(initialSelectedId)
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilterSubgroup>('ALL');
   const [pertanianFilter, setPertanianFilter] = useState<PertanianSubgroup>('ALL');
@@ -238,6 +292,32 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
   const [tmdItemFilter, setTmdItemFilter] = useState<TmdItemSubgroup>('ALL');
   const [otherItemFilter, setOtherItemFilter] = useState<OtherItemSubgroup>('ALL');
   const [selectedId, setSelectedId] = useState<string>(initialSelectedId);
+  const [pakWandiPortrait, setPakWandiPortrait] = useState<string | null>(() =>
+    getCachedPakWandiPortraitUrl()
+  );
+  const [maharaniPortrait, setMaharaniPortrait] = useState<string | null>(() =>
+    getCachedMaharaniPortraitUrl()
+  );
+  const [rianaPortrait, setRianaPortrait] = useState<string | null>(() =>
+    getCachedRianaPortraitUrl()
+  );
+
+  useEffect(() => {
+    if (!getCachedPakWandiPortraitUrl()) {
+      void preloadPakWandiAssets().then(() => {
+        const url = getCachedPakWandiPortraitUrl();
+        if (url) setPakWandiPortrait(url);
+      });
+    }
+    if (!getCachedMaharaniPortraitUrl() || !getCachedRianaPortraitUrl()) {
+      void preloadMaharaniRianaAssets().then(() => {
+        const mUrl = getCachedMaharaniPortraitUrl();
+        const rUrl = getCachedRianaPortraitUrl();
+        if (mUrl) setMaharaniPortrait(mUrl);
+        if (rUrl) setRianaPortrait(rUrl);
+      });
+    }
+  }, []);
 
   const playerLevel = getPlayerLevel(xp);
   const playerSpec = getPlayerLevelSpec(playerLevel);
@@ -298,6 +378,24 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
           ],
         };
       }
+      if (entry.id === 'pak_wandi' && pakWandiPortrait) {
+        return {
+          ...entry,
+          spriteUrl: pakWandiPortrait,
+        };
+      }
+      if (entry.id === 'maharani_cs' && maharaniPortrait) {
+        return {
+          ...entry,
+          spriteUrl: maharaniPortrait,
+        };
+      }
+      if (entry.id === 'riana_gm' && rianaPortrait) {
+        return {
+          ...entry,
+          spriteUrl: rianaPortrait,
+        };
+      }
       return entry;
     });
   }, [
@@ -310,6 +408,9 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
     robotOwned,
     robotBuildFarmDaysLeft,
     robotRentedCareDaysLeft,
+    pakWandiPortrait,
+    maharaniPortrait,
+    rianaPortrait,
   ]);
 
   const scheduledCharacters = useMemo(() => {
@@ -806,6 +907,7 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
                       <CharacterCard
                         key={char.id}
                         entry={char}
+                        relationLevel={npcRelationships?.[char.id] ?? 1}
                         selected={selectedCharacter?.id === char.id}
                         onSelect={() => setSelectedId(char.id)}
                       />
@@ -880,6 +982,7 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
             {selectedCharacter && (
               <CharacterInspector
                 entry={selectedCharacter}
+                relationLevel={npcRelationships?.[selectedCharacter.id] ?? 1}
                 activeStatusNote={selectedCharacter.id === 'robot_tanah' ? robotTanahStatusNote : undefined}
               />
             )}
@@ -917,9 +1020,10 @@ export const EncyclopediaScene: React.FC<EncyclopediaSceneProps> = ({
 
 const CharacterCard: React.FC<{
   entry: EncyclopediaCharacterEntry;
+  relationLevel: number;
   selected: boolean;
   onSelect: () => void;
-}> = ({ entry, selected, onSelect }) => (
+}> = ({ entry, relationLevel, selected, onSelect }) => (
   <button
     type="button"
     onClick={onSelect}
@@ -938,8 +1042,11 @@ const CharacterCard: React.FC<{
       />
     </div>
     <div className="min-w-0 flex-1 space-y-1">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 truncate">
-        {entry.isPlayer ? 'Pemain' : entry.isRobot ? 'Unit Robot' : 'Warga Desa'} · {entry.origin}
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 truncate">
+          {entry.isPlayer ? 'Pemain' : entry.isRobot ? 'Unit Robot' : 'Warga Desa'} · {entry.origin}
+        </div>
+        {!entry.isPlayer && <NpcRelationBadge level={relationLevel} size="sm" />}
       </div>
       <div className="text-sm font-bold text-stone-100 truncate">{entry.name}</div>
       <div className="text-xs text-stone-300 truncate">{entry.role}</div>
@@ -1284,8 +1391,9 @@ const DailyScheduleTimeline: React.FC<{
 
 const CharacterInspector: React.FC<{
   entry: EncyclopediaCharacterEntry;
+  relationLevel: number;
   activeStatusNote?: string;
-}> = ({ entry, activeStatusNote }) => (
+}> = ({ entry, relationLevel, activeStatusNote }) => (
   <div className="space-y-4">
     <div className="flex items-start gap-4">
       <div className="w-24 h-24 rounded-xl bg-stone-950 border border-stone-700 overflow-hidden shrink-0 flex items-center justify-center">
@@ -1296,9 +1404,12 @@ const CharacterInspector: React.FC<{
           fallback={<Users className="w-10 h-10 text-stone-500" />}
         />
       </div>
-      <div className="min-w-0 space-y-1">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-          {entry.isPlayer ? 'Karakter Utama' : entry.isRobot ? 'Mecha & Robot' : 'Penduduk Desa'}
+      <div className="min-w-0 space-y-1.5 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+            {entry.isPlayer ? 'Karakter Utama' : entry.isRobot ? 'Mecha & Robot' : 'Penduduk Desa'}
+          </div>
+          {!entry.isPlayer && <NpcRelationBadge level={relationLevel} showLabel={true} size="sm" />}
         </div>
         <h2 className="font-display text-lg font-bold text-stone-100 leading-tight">
           {entry.name}

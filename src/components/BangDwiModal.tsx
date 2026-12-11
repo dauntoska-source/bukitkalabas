@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Clock, MapPin, Shield, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { BANG_DWI_SPRITE_URL } from '../engine/bangDwiRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface BangDwiModalProps {
   playerName?: string;
@@ -10,6 +11,7 @@ interface BangDwiModalProps {
   securityReport: string;
   greeting: string;
   activeOnPatrol: boolean;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -44,6 +46,7 @@ export const BangDwiModal: React.FC<BangDwiModalProps> = ({
   securityReport,
   greeting,
   activeOnPatrol,
+  relationshipLevel = 1,
   onClose,
 }) => {
   const [portraitFailed, setPortraitFailed] = useState(false);
@@ -74,9 +77,12 @@ export const BangDwiModal: React.FC<BangDwiModalProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Bang Dwi · Penjaga Malam Bukit Kalabas
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Bang Dwi · Penjaga Malam Bukit Kalabas
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-lime-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

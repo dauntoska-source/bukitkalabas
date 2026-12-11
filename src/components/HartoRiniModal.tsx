@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Building2, Clock, Heart, Landmark, MapPin, UserCheck, Users, X } from 'lucide-react';
 import { BU_RINI_SPRITE_URL, PAK_HARTO_SPRITE_URL } from '../engine/hartoRiniRenderer';
+import { NpcRelationBadge } from './NpcRelationBadge';
 
 interface HartoRiniModalProps {
   playerName?: string;
@@ -11,6 +12,7 @@ interface HartoRiniModalProps {
   scheduleSummary: string;
   greeting: string;
   activeOnPatrol: boolean;
+  relationshipLevel?: number;
   onClose: () => void;
 }
 
@@ -23,6 +25,7 @@ export const HartoRiniModal: React.FC<HartoRiniModalProps> = ({
   scheduleSummary,
   greeting,
   activeOnPatrol,
+  relationshipLevel = 1,
   onClose,
 }) => {
   const [hartoFailed, setHartoFailed] = useState(false);
@@ -70,9 +73,12 @@ export const HartoRiniModal: React.FC<HartoRiniModalProps> = ({
             </div>
 
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
-                Pak Harto &amp; Bu Rini · Kepala Desa &amp; Orang Tua Vidia
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-stone-100 leading-tight truncate">
+                  Pak Harto &amp; Bu Rini · Kepala Desa &amp; Orang Tua Vidia
+                </h2>
+                <NpcRelationBadge level={relationshipLevel} showLabel={false} size="sm" />
+              </div>
               <p className="text-xs text-stone-400 flex items-center gap-1.5 truncate mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span className="truncate">{locationLabel}</span>

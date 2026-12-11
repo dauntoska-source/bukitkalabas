@@ -405,7 +405,7 @@ export function stepBuNurwatiRuntime(
     stepNpcTowardTarget(br.scene, 'buNurwati', br, target, speedTiles, worldDt, worldObjects, colliders, {
       arriveDist: 0.2,
       radius: NPC_COLLISION_RADIUS,
-      walkCycleFactor: 2.5,
+      walkCycleFactor: 6.2,
     });
 
   const stepPatrol = (waypoints: NurwatiPatrolWaypoint[], speedTiles: number) => {
@@ -1110,21 +1110,23 @@ function drawFrontBackNurwati(
   const footY = py + 2;
 
   const phase = walkCycle;
-  const stride = isMoving ? Math.sin(phase) : 0;
-  const stepAbs = isMoving ? Math.abs(Math.sin(phase)) : 0;
-  const cosPhase = isMoving ? Math.cos(phase) : 0;
+  const isSettling = !isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = isMoving || isSettling;
+  const stride = isWalkingActive ? Math.sin(phase) : 0;
+  const stepAbs = isWalkingActive ? Math.abs(Math.sin(phase)) : 0;
+  const cosPhase = isWalkingActive ? Math.cos(phase) : 0;
 
-  const walkBounce = isMoving ? -Math.abs(Math.sin(phase)) * 2.1 : Math.sin(elapsedTime * 2.2) * 0.45;
-  const hipShiftX = isMoving ? stride * 1.15 : 0;
-  const torsoTilt = isMoving ? stride * 0.022 : Math.sin(elapsedTime * 1.7) * 0.005;
+  const walkBounce = isWalkingActive ? -Math.abs(Math.sin(phase)) * 2.3 : Math.sin(elapsedTime * 2.2) * 0.45;
+  const hipShiftX = isWalkingActive ? stride * 1.15 : 0;
+  const torsoTilt = isWalkingActive ? stride * 0.022 : Math.sin(elapsedTime * 1.7) * 0.005;
 
-  const armSwingL = isMoving ? stride * 0.16 : Math.sin(elapsedTime * 1.9) * 0.014;
-  const armSwingR = isMoving ? -stride * 0.16 : -Math.sin(elapsedTime * 1.9) * 0.014;
+  const armSwingL = isWalkingActive ? stride * 0.18 : Math.sin(elapsedTime * 1.9) * 0.014;
+  const armSwingR = isWalkingActive ? -stride * 0.18 : -Math.sin(elapsedTime * 1.9) * 0.014;
 
-  const leftFootLift = isMoving ? Math.max(0, stride) * 3.2 : 0;
-  const rightFootLift = isMoving ? Math.max(0, -stride) * 3.2 : 0;
-  const leftSkirtShearY = isMoving ? stride * 0.032 : 0;
-  const rightSkirtShearY = isMoving ? -stride * 0.032 : 0;
+  const leftFootLift = isWalkingActive ? Math.max(0, stride) * 3.4 : 0;
+  const rightFootLift = isWalkingActive ? Math.max(0, -stride) * 3.4 : 0;
+  const leftSkirtShearY = isWalkingActive ? stride * 0.032 : 0;
+  const rightSkirtShearY = isWalkingActive ? -stride * 0.032 : 0;
 
   const leftLegPivotX = -drawW * 0.5 + rig.leftHipX * drawW;
   const rightLegPivotX = -drawW * 0.5 + rig.rightHipX * drawW;
@@ -1235,18 +1237,20 @@ function drawSideSpriteNurwati(
   const footY = py + 2;
 
   const phase = walkCycle;
-  const stride = isMoving ? Math.sin(phase) : 0;
+  const isSettling = !isMoving && Math.abs(Math.sin(phase)) > 0.015;
+  const isWalkingActive = isMoving || isSettling;
+  const stride = isWalkingActive ? Math.sin(phase) : 0;
   const dirSign = rig.isRight ? 1 : -1;
 
-  const walkBounce = isMoving ? -Math.abs(Math.sin(phase)) * 2.1 : Math.sin(elapsedTime * 2.2) * 0.45;
-  const torsoTilt = isMoving ? dirSign * (0.025 + Math.abs(stride) * 0.015) : Math.sin(elapsedTime * 1.8) * 0.004;
-  const armSwing = isMoving ? -stride * 0.22 : Math.sin(elapsedTime * 1.9) * 0.016;
+  const walkBounce = isWalkingActive ? -Math.abs(Math.sin(phase)) * 2.3 : Math.sin(elapsedTime * 2.2) * 0.45;
+  const torsoTilt = isWalkingActive ? dirSign * (0.025 + Math.abs(stride) * 0.015) : Math.sin(elapsedTime * 1.8) * 0.004;
+  const armSwing = isWalkingActive ? -stride * 0.24 : Math.sin(elapsedTime * 1.9) * 0.016;
 
   // Alternating foot bob & stride slide beneath skirt hem
-  const frontFootX = isMoving ? stride * 2.1 : 0;
-  const frontFootY = isMoving ? -Math.max(0, stride) * 2.6 : 0;
-  const backFootX = isMoving ? -stride * 2.1 : 0;
-  const backFootY = isMoving ? -Math.max(0, -stride) * 2.2 : 0;
+  const frontFootX = isWalkingActive ? stride * 2.2 : 0;
+  const frontFootY = isWalkingActive ? -Math.max(0, stride) * 2.8 : 0;
+  const backFootX = isWalkingActive ? -stride * 2.2 : 0;
+  const backFootY = isWalkingActive ? -Math.max(0, -stride) * 2.4 : 0;
 
   const shoulderPxX = -drawW * 0.5 + rig.shoulderX * drawW;
   const shoulderPxY = -drawH + rig.shoulderY * drawH;
@@ -1308,12 +1312,15 @@ export function drawBuNurwatiCharacter(ctx: CanvasRenderingContext2D, params: Bu
     void preloadBuNurwatiAssets();
   }
 
-  // Soft ground shadow
+  const isSettling = !isMoving && Math.abs(Math.sin(walkCycle)) > 0.015;
+  const isWalkingActive = isMoving || isSettling;
+
+  // Dynamic ground shadow
   ctx.save();
-  const bounceShadow = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.08 : 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  const bounceShadow = isWalkingActive ? Math.abs(Math.sin(walkCycle)) * 0.14 : 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 3, 15 * (1 - bounceShadow), 6.2 * (1 - bounceShadow), 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py + 3, 15 * (1 - bounceShadow * 0.3), 6.2 * (1 - bounceShadow), 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
